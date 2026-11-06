@@ -58,7 +58,7 @@
   </ItemGroup>
 
     <ItemGroup>
-	    <EmbeddedResource Include="GatePatch\Sounds\*.ogg" />
+	    <EmbeddedResource Include="**\Sounds\*.ogg" />
 	</ItemGroup>
 
   <Target Name="CopyToPlugins" AfterTargets="Build">

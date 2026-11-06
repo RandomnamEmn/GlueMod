@@ -58,6 +58,7 @@ public static class ConveyorMovementPatch
     {
         PendingPulses.Clear();
         ClearConveyed();
+        PortalMovementPatch.ClearPending();
     }
 
     private static void ClearConveyed()

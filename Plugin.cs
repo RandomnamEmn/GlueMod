@@ -33,6 +33,7 @@ public class Plugin : BaseUnityPlugin
         OneWayDataPatch.Register();
 		ConveyorDataPatch.Register();
         GateDataPatch.Register();
+        PortalDataPatch.Register();
         var harmony = new Harmony("com.you.gluemod");
         int applied = 0;
         int failed = 0;

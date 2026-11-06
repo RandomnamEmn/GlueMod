@@ -46,11 +46,14 @@ internal static class PortalTileIndex
 
 internal static class PortalDraw
 {
-    private const int TextureSize = 64;
+    private const int TextureSize = 512;
     private const float BaseInset = 0.08f;
-    private const float PulseInset = 0.03f;
+    private const float ActiveInset = 0.04f;
+    private const float PulseInset = 0.025f;
     private const float PulseSpeed = 2.5f;
-    private const float Alpha = 0.9f;
+    private const float LinkedAlpha = 0.85f;
+    private const float ActiveAlpha = 1f;
+    private const float UnlinkedAlpha = 0.3f;
 
     private static Texture2D _ring;
 
@@ -65,8 +68,10 @@ internal static class PortalDraw
 
     private static Texture2D BuildRing()
     {
-        var tex = new Texture2D(TextureSize, TextureSize, TextureFormat.RGBA32, false);
+        var tex = new Texture2D(TextureSize, TextureSize, TextureFormat.RGBA32, true);
+        var pixels = new Color32[TextureSize * TextureSize];
         float c = (TextureSize - 1) / 2f;
+
         for (int y = 0; y < TextureSize; y++)
         {
             for (int x = 0; x < TextureSize; x++)
@@ -74,15 +79,21 @@ internal static class PortalDraw
                 float dx = (x - c) / c;
                 float dy = (y - c) / c;
                 float d = Mathf.Sqrt(dx * dx + dy * dy);
-                float ring = Mathf.Clamp01(Mathf.Min((d - 0.6f) / 0.06f, (0.92f - d) / 0.06f));
-                float dot = Mathf.Clamp01((0.26f - d) / 0.06f) * 0.65f;
-                tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Max(ring, dot)));
+
+                float ring = Mathf.Clamp01(Mathf.Min((d - 0.58f) / 0.04f, (0.88f - d) / 0.04f));
+                float dot = Mathf.Clamp01((0.24f - d) / 0.04f) * 0.7f;
+                float fill = d < 0.58f ? 0.12f : 0f;
+
+                float alpha = Mathf.Max(Mathf.Max(ring, dot), fill);
+                pixels[y * TextureSize + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
             }
         }
-        tex.filterMode = FilterMode.Bilinear;
+
+        tex.SetPixels32(pixels);
+        tex.filterMode = FilterMode.Trilinear;
         tex.wrapMode = TextureWrapMode.Clamp;
         tex.hideFlags = HideFlags.HideAndDontSave;
-        tex.Apply();
+        tex.Apply(true);
         return tex;
     }
 
@@ -123,13 +134,17 @@ internal static class PortalDraw
             int cy0 = y0 + (int)Math.Round(row * cellH);
             int cy1 = y0 + (int)Math.Round((row + 1) * cellH);
 
-            float pulse = BaseInset + PulseInset * Mathf.Sin(Time.time * PulseSpeed + info.Id);
-            int inset = Math.Max(0, Mathf.RoundToInt(Math.Min(cx1 - cx0, cy1 - cy0) * pulse));
+            Block occupant = sub.blocks[info.X, info.Y];
+            bool active = occupant != null && !ReferenceEquals(occupant, World.dummyBlock);
+            bool linked = PortalDataPatch.IsLinked(info);
+
+            float inset = (active ? ActiveInset : BaseInset) + PulseInset * Mathf.Sin(Time.time * PulseSpeed + info.Id);
+            int pad = Math.Max(0, Mathf.RoundToInt(Math.Min(cx1 - cx0, cy1 - cy0) * inset));
 
             Color color = Color.HSVToRGB(Mathf.Repeat(info.H, 1f), Mathf.Clamp01(info.S), Mathf.Clamp01(info.V));
-            color.a = Alpha;
+            color.a = !linked ? UnlinkedAlpha : active ? ActiveAlpha : LinkedAlpha;
 
-            DrawTexture(cx0 + inset, cy0 + inset, cx1 - inset, cy1 - inset, clip, color);
+            DrawTexture(cx0 + pad, cy0 + pad, cx1 - pad, cy1 - pad, clip, color);
         }
     }
 

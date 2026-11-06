@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -169,6 +169,14 @@ public static class PortalDataPatch
             if (c != 0) return c;
         }
         return a.Sequence.CompareTo(b.Sequence);
+    }
+
+    public static bool IsLinked(PortalInfo info)
+    {
+        if (info == null) return false;
+
+        EnsureBuilt();
+        return _links.TryGetValue(info.Id, out List<PortalInfo> group) && group.Count > 1;
     }
 
     public static bool TryGetExit(Level level, int x, int y, out PortalInfo exit)
