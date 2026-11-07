@@ -270,8 +270,6 @@ public static class GateDataPatch
         if (button == null || button.Level == null) return;
 
         (Level, int, int) key = (button.Level, button.X, button.Y);
-        if (Buttons.ContainsKey(key))
-            Plugin.Log?.LogWarning($"[Gate] second !D BU line for tile ({button.X}, {button.Y}) - the later one wins.");
 
         Buttons[key] = button;
         _dirty = true;
@@ -282,11 +280,14 @@ public static class GateDataPatch
         if (box == null || box.Level == null) return;
 
         (Level, int, int) key = (box.Level, box.X, box.Y);
-        if (Boxes.ContainsKey(key))
-            Plugin.Log?.LogWarning($"[Gate] second !D BO line for tile ({box.X}, {box.Y}) - the later one wins.");
-
+        
         Boxes[key] = box;
         _dirty = true;
+    }
+
+    private static string LevelTag(Level level)
+    {
+        return level == null ? "none" : $"#{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(level)} ({level.width}x{level.height})";
     }
 
     public static bool IsPressed(Level level, int x, int y)
@@ -465,9 +466,33 @@ public static class GateDataPatch
         return box.Root != null && !box.Open;
     }
 
+    private static void PurgeStale()
+    {
+        if (Buttons.Count == 0 && Boxes.Count == 0) return;
+
+        HashSet<Level> live = new HashSet<Level>(World.levels);
+        PurgeStale(Buttons, live);
+        PurgeStale(Boxes, live);
+    }
+
+    private static void PurgeStale<T>(Dictionary<(Level, int, int), T> map, HashSet<Level> live)
+    {
+        List<(Level, int, int)> stale = null;
+        foreach ((Level, int, int) key in map.Keys)
+        {
+            if (live.Contains(key.Item1)) continue;
+            (stale ??= new List<(Level, int, int)>()).Add(key);
+        }
+
+        if (stale == null) return;
+        foreach ((Level, int, int) key in stale) map.Remove(key);
+        _dirty = true;
+    }
+
     internal static void Flush()
     {
         if (PendingLines.Count == 0) return;
+        PurgeStale();
 
         var pending = PendingLines.ToArray();
         PendingLines.Clear();
@@ -640,24 +665,45 @@ public class GateLinePatch
     }
 }
 
-[HarmonyPatch(typeof(LoadLevel), "Load")]
+[HarmonyPatch]
 public class GateLoadPatch
 {
+    private static readonly string[] Names = { "Load", "LoadWithFailsafe" };
+    private static int _depth;
+
+    private static IEnumerable<MethodBase> Targets()
+    {
+        foreach (MethodInfo method in AccessTools.GetDeclaredMethods(typeof(LoadLevel)))
+        {
+            if (Array.IndexOf(Names, method.Name) >= 0) yield return method;
+        }
+    }
+
     public static bool Prepare()
     {
-        try { return AccessTools.Method(typeof(LoadLevel), "Load") != null; }
-        catch { return false; }
+        foreach (MethodBase _ in Targets()) return true;
+        Plugin.Log?.LogError("[Gate] LoadLevel.Load not found - gates will not reset on level load.");
+        return false;
     }
+
+    public static IEnumerable<MethodBase> TargetMethods() => Targets();
 
     public static void Prefix()
     {
+        if (_depth < 0) _depth = 0;
+        if (_depth++ > 0) return;
+
         GateDataPatch.Clear();
         GateScreen.Reset();
         GateTileIndex.Reset();
     }
 
-    public static void Postfix()
+    public static void Finalizer(Exception __exception)
     {
+        if (--_depth > 0) return;
+        _depth = 0;
+        if (__exception != null) return;
+
         try
         {
             GateDataPatch.Flush();

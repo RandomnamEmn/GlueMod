@@ -53,7 +53,7 @@ internal static class PortalDraw
     private const float LinkedAlpha = 0.85f;
     private const float ActiveAlpha = 1f;
     private const float UnlinkedAlpha = 0.3f;
-    private const float OneLayerUpFade = 0.3f;
+    private const float OneLayerUpFade = 0.5f;
     private const float FillAlpha = 0.30f;
     private const float RingOuter = 0.88f;
     private const float RingInner = 0.58f;
