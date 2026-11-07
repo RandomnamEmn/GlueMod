@@ -136,7 +136,7 @@ internal static class GateAudio
 
     private const string SfxBus = "bus:/SFXSettingsMenu";
     private const float Volume = 1f;
-    private static readonly float[] TargetPeaks = { 0.25f, 0.25f, 0.17f, 0.17f };
+    private static readonly float[] TargetPeaks = { 0.4f, 0.4f, 0.2f, 0.2f };
     private const float FadeInSeconds = 0.004f;
     private const float FadeOutSeconds = 0.02f;
     private const float Cooldown = 0.05f;
@@ -272,7 +272,8 @@ internal static class GateAudio
         Check(studio.getCoreSystem(out _core), "getCoreSystem");
 
         FMOD.Studio.Bus bus = RuntimeManager.GetBus(SfxBus);
-        Check(bus.lockChannelGroup(), "lockChannelGroup");
+        FMOD.RESULT lockResult = bus.lockChannelGroup();
+        if (lockResult != FMOD.RESULT.ERR_ALREADY_LOCKED) Check(lockResult, "lockChannelGroup");
         Check(studio.flushCommands(), "flushCommands");
         Check(bus.getChannelGroup(out _group), "getChannelGroup");
 

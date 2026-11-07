@@ -463,7 +463,7 @@ internal static class PortalAudio
 
     private const string SfxBus = "bus:/SFXSettingsMenu";
     private const float Volume = 1f;
-    private const float TargetPeak = 0.15f;
+    private const float TargetPeak = 0.18f;
     private const float FadeInSeconds = 0.004f;
     private const float FadeOutSeconds = 0.02f;
     private const float Cooldown = 0.05f;
@@ -588,7 +588,8 @@ internal static class PortalAudio
         Check(studio.getCoreSystem(out _core), "getCoreSystem");
 
         FMOD.Studio.Bus bus = RuntimeManager.GetBus(SfxBus);
-        Check(bus.lockChannelGroup(), "lockChannelGroup");
+        FMOD.RESULT lockResult = bus.lockChannelGroup();
+        if (lockResult != FMOD.RESULT.ERR_ALREADY_LOCKED) Check(lockResult, "lockChannelGroup");
         Check(studio.flushCommands(), "flushCommands");
         Check(bus.getChannelGroup(out _group), "getChannelGroup");
 

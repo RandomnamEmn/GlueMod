@@ -46,7 +46,6 @@ internal static class PortalTileIndex
 
 internal static class PortalDraw
 {
-    private const int TextureSize = 512;
     private const float BaseInset = 0.08f;
     private const float ActiveInset = 0.04f;
     private const float PulseInset = 0.025f;
@@ -54,47 +53,23 @@ internal static class PortalDraw
     private const float LinkedAlpha = 0.85f;
     private const float ActiveAlpha = 1f;
     private const float UnlinkedAlpha = 0.3f;
+    private const float OneLayerUpFade = 0.3f;
+    private const float FillAlpha = 0.30f;
+    private const float RingOuter = 0.88f;
+    private const float RingInner = 0.58f;
 
-    private static Texture2D _ring;
+    private static FieldInfo _depthField;
 
-    private static Texture2D Ring
+    private static int DepthOf(object ticket)
     {
-        get
-        {
-            if (_ring == null) _ring = BuildRing();
-            return _ring;
-        }
+        if (_depthField == null) _depthField = AccessTools.Field(ticket.GetType(), "depth");
+        return _depthField == null ? 0 : (int)_depthField.GetValue(ticket);
     }
 
-    private static Texture2D BuildRing()
+    private static float LayerFade(int depth)
     {
-        var tex = new Texture2D(TextureSize, TextureSize, TextureFormat.RGBA32, true);
-        var pixels = new Color32[TextureSize * TextureSize];
-        float c = (TextureSize - 1) / 2f;
-
-        for (int y = 0; y < TextureSize; y++)
-        {
-            for (int x = 0; x < TextureSize; x++)
-            {
-                float dx = (x - c) / c;
-                float dy = (y - c) / c;
-                float d = Mathf.Sqrt(dx * dx + dy * dy);
-
-                float ring = Mathf.Clamp01(Mathf.Min((d - 0.58f) / 0.04f, (0.88f - d) / 0.04f));
-                float dot = Mathf.Clamp01((0.24f - d) / 0.04f) * 0.7f;
-                float fill = d < 0.58f ? 0.12f : 0f;
-
-                float alpha = Mathf.Max(Mathf.Max(ring, dot), fill);
-                pixels[y * TextureSize + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
-            }
-        }
-
-        tex.SetPixels32(pixels);
-        tex.filterMode = FilterMode.Trilinear;
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.hideFlags = HideFlags.HideAndDontSave;
-        tex.Apply(true);
-        return tex;
+        if (depth >= 0) return 1f;
+        return depth == -1 ? OneLayerUpFade : 0f;
     }
 
     public static void DrawTicket(object ticket)
@@ -102,6 +77,9 @@ internal static class PortalDraw
         DrawBridge.Geom g = DrawBridge.Read(ticket);
         Block block = g.Block;
         if (block == null) return;
+
+        float fade = LayerFade(DepthOf(ticket));
+        if (fade <= 0f) return;
 
         Level sub = block.SubLevel;
         List<PortalInfo> portals = PortalTileIndex.For(sub);
@@ -142,22 +120,50 @@ internal static class PortalDraw
             int pad = Math.Max(0, Mathf.RoundToInt(Math.Min(cx1 - cx0, cy1 - cy0) * inset));
 
             Color color = Color.HSVToRGB(Mathf.Repeat(info.H, 1f), Mathf.Clamp01(info.S), Mathf.Clamp01(info.V));
-            color.a = !linked ? UnlinkedAlpha : active ? ActiveAlpha : LinkedAlpha;
+            color.a = (!linked ? UnlinkedAlpha : active ? ActiveAlpha : LinkedAlpha) * fade;
 
-            DrawTexture(cx0 + pad, cy0 + pad, cx1 - pad, cy1 - pad, clip, color);
+            DrawPortal(cx0 + pad, cy0 + pad, cx1 - pad, cy1 - pad, clip, color);
         }
     }
 
-    private static void DrawTexture(int x0, int y0, int x1, int y1, ClipBox clip, Color color)
+    private static void DrawPortal(int x0, int y0, int x1, int y1, ClipBox clip, Color color)
     {
         float w = x1 - x0;
         float h = y1 - y0;
         if (w <= 0f || h <= 0f) return;
 
-        int cx0 = Math.Max(x0, 0);
-        int cy0 = Math.Max(y0, 0);
-        int cx1 = Math.Min(x1, Screen.width);
-        int cy1 = Math.Min(y1, Screen.height);
+        float cx = (x0 + x1) / 2f;
+        float cy = (y0 + y1) / 2f;
+        float hw = w / 2f;
+        float hh = h / 2f;
+
+        float ox0 = cx - hw * RingOuter;
+        float ox1 = cx + hw * RingOuter;
+        float oy0 = cy - hh * RingOuter;
+        float oy1 = cy + hh * RingOuter;
+        float ix0 = cx - hw * RingInner;
+        float ix1 = cx + hw * RingInner;
+        float iy0 = cy - hh * RingInner;
+        float iy1 = cy + hh * RingInner;
+
+        Color fill = color;
+        fill.a = color.a * FillAlpha;
+
+        Color previous = GUI.color;
+        FillRect(ix0, iy0, ix1, iy1, clip, fill);
+        FillRect(ox0, oy0, ox1, iy0, clip, color);
+        FillRect(ox0, iy1, ox1, oy1, clip, color);
+        FillRect(ox0, iy0, ix0, iy1, clip, color);
+        FillRect(ix1, iy0, ox1, iy1, clip, color);
+        GUI.color = previous;
+    }
+
+    private static void FillRect(float x0, float y0, float x1, float y1, ClipBox clip, Color color)
+    {
+        int cx0 = Math.Max(Mathf.RoundToInt(x0), 0);
+        int cy0 = Math.Max(Mathf.RoundToInt(y0), 0);
+        int cx1 = Math.Min(Mathf.RoundToInt(x1), Screen.width);
+        int cy1 = Math.Min(Mathf.RoundToInt(y1), Screen.height);
         if (clip.Enabled)
         {
             cx0 = Math.Max(cx0, clip.X0);
@@ -167,12 +173,8 @@ internal static class PortalDraw
         }
         if (cx1 <= cx0 || cy1 <= cy0) return;
 
-        var uv = new Rect((cx0 - x0) / w, 1f - (cy1 - y0) / h, (cx1 - cx0) / w, (cy1 - cy0) / h);
-
-        Color previous = GUI.color;
         GUI.color = color;
-        GUI.DrawTextureWithTexCoords(new Rect(cx0, cy0, cx1 - cx0, cy1 - cy0), Ring, uv);
-        GUI.color = previous;
+        GUI.DrawTexture(new Rect(cx0, cy0, cx1 - cx0, cy1 - cy0), Texture2D.whiteTexture);
     }
 }
 
