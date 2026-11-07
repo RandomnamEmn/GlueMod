@@ -59,6 +59,7 @@ internal static class PortalDraw
     private const float RingInner = 0.58f;
 
     private static FieldInfo _depthField;
+    private static int _gateFrame = -1;
 
     private static int DepthOf(object ticket)
     {
@@ -70,6 +71,25 @@ internal static class PortalDraw
     {
         if (depth >= 0) return 1f;
         return depth == -1 ? OneLayerUpFade : 0f;
+    }
+
+    private static bool GateClosed(Level level, int x, int y)
+    {
+        if (level == null || GateDataPatch.Boxes.Count == 0) return false;
+
+        if (_gateFrame != Time.frameCount)
+        {
+            _gateFrame = Time.frameCount;
+            GateDataPatch.Refresh();
+        }
+
+        return GateDataPatch.Boxes.TryGetValue((level, x, y), out GateBox box) && box != null && box.Root != null && !box.Open;
+    }
+
+    private static bool Blocked(PortalInfo info)
+    {
+        if (GateClosed(info.Level, info.X, info.Y)) return true;
+        return PortalDataPatch.TryGetExit(info.Level, info.X, info.Y, out PortalInfo exit) && GateClosed(exit.Level, exit.X, exit.Y);
     }
 
     public static void DrawTicket(object ticket)
@@ -114,7 +134,7 @@ internal static class PortalDraw
 
             Block occupant = sub.blocks[info.X, info.Y];
             bool active = occupant != null && !ReferenceEquals(occupant, World.dummyBlock);
-            bool linked = PortalDataPatch.IsLinked(info);
+            bool linked = PortalDataPatch.IsLinked(info) && !Blocked(info);
 
             float inset = (active ? ActiveInset : BaseInset) + PulseInset * Mathf.Sin(Time.time * PulseSpeed + info.Id);
             int pad = Math.Max(0, Mathf.RoundToInt(Math.Min(cx1 - cx0, cy1 - cy0) * inset));

@@ -44,6 +44,8 @@ public static class TuiOverlays
         new GlueTuiOverlay(),
         new OneWayTuiOverlay(),
         new ConveyorTuiOverlay(),
+        new GateTuiOverlay(),
+        new PortalTuiOverlay(),
     };
 
     private static readonly List<TuiFrame> Scratch = new List<TuiFrame>(8);
@@ -142,6 +144,56 @@ public sealed class ConveyorTuiOverlay : ITuiOverlay
 
         frames.Add(TuiFrame.AtSlot(1, arrow));
         frames.Add(TuiFrame.AtSlot(3, arrow));
+    }
+}
+
+public sealed class GateTuiOverlay : ITuiOverlay
+{
+    private static int _refreshedFrame = -1;
+
+    public void CollectFrames(Level level, int x, int y, Block block, List<TuiFrame> frames)
+    {
+        if (level == null) return;
+
+        if (_refreshedFrame != Time.frameCount)
+        {
+            _refreshedFrame = Time.frameCount;
+            GateDataPatch.Refresh();
+        }
+
+        if (GateDataPatch.Boxes.TryGetValue((level, x, y), out GateBox box) && box != null && box.Root != null)
+        {
+            string text = box.Open ? "." : "X";
+            Color c = box.Root.Tint;
+            frames.Add(block == null ? TuiFrame.Always(text, c) : new TuiFrame(text, c));
+        }
+
+        if (GateDataPatch.Buttons.TryGetValue((level, x, y), out GateButton button) && button != null && button.Root != null)
+        {
+            Color? c = LinkColor(button.Root.LinkId);
+            frames.Add(block == null ? TuiFrame.Always("o", c) : new TuiFrame("o", c));
+        }
+    }
+
+    private static Color? LinkColor(int linkId)
+    {
+        foreach (GateBox box in GateDataPatch.Boxes.Values)
+        {
+            if (box != null && box.Root != null && box.LinkId == linkId) return box.Root.Tint;
+        }
+        return null;
+    }
+}
+
+public sealed class PortalTuiOverlay : ITuiOverlay
+{
+    public void CollectFrames(Level level, int x, int y, Block block, List<TuiFrame> frames)
+    {
+        PortalInfo portal = PortalDataPatch.Get(level, x, y);
+        if (portal == null) return;
+
+        Color c = Color.HSVToRGB(Mathf.Clamp01(portal.H), Mathf.Clamp01(portal.S), Mathf.Clamp01(portal.V));
+        frames.Add(block == null ? TuiFrame.Always("\u25A1", c) : new TuiFrame("\u25A1", c));
     }
 }
 

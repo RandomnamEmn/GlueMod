@@ -32,6 +32,11 @@ public static class PortalMovementPatch
 
     internal static readonly Dictionary<Block, float[]> Eyes = new Dictionary<Block, float[]>();
 
+    internal static bool Flushing;
+
+    private static int _gateSignature;
+    private static bool _gateSeen;
+
     private static int _slideDepth;
     private static int _suppressDepth;
     private static int _teleportTurn = -1;
@@ -51,12 +56,26 @@ public static class PortalMovementPatch
     {
         PendingTurns.Clear();
         TeleportedThisTurn.Clear();
+        _gateSeen = false;
         Eyes.Clear();
         _teleportTurn = -1;
         PortalAudio.Clear();
     }
 
-    public static bool Prepare() => SlideMethod != null;
+    public static bool Prepare()
+    {
+        GateDataPatch.ButtonToggled -= OnButtonToggled;
+        GateDataPatch.ButtonToggled += OnButtonToggled;
+        return SlideMethod != null;
+    }
+
+    private static void OnButtonToggled(GateButton button, bool pressed)
+    {
+        if (_suppressDepth > 0 || PortalDataPatch.TilePortals.Count == 0) return;
+
+        int turn = World.MoveCount;
+        if (!PendingTurns.Contains(turn)) PendingTurns.Enqueue(turn);
+    }
 
     public static MethodBase TargetMethod() => SlideMethod;
 
@@ -79,8 +98,31 @@ public static class PortalMovementPatch
         if (_slideDepth > 0) _slideDepth--;
     }
 
+    private static void CheckGateChange()
+    {
+        if (GateDataPatch.Boxes.Count == 0 || PortalDataPatch.TilePortals.Count == 0) return;
+        if (World.AnyBlockMoving || World.Transitioning || _suppressDepth > 0) return;
+
+        GateDataPatch.Refresh();
+
+        int signature = 17;
+        foreach (GateBox box in GateDataPatch.Boxes.Values)
+        {
+            if (box != null) signature = signature * 31 + (box.Open ? 2 : 1);
+        }
+
+        bool changed = _gateSeen && signature != _gateSignature;
+        _gateSignature = signature;
+        _gateSeen = true;
+        if (!changed) return;
+
+        int turn = World.MoveCount;
+        if (!PendingTurns.Contains(turn)) PendingTurns.Enqueue(turn);
+    }
+
     public static void ProcessPendingPulse()
     {
+        CheckGateChange();
         if (PendingTurns.Count == 0 || World.AnyBlockMoving || World.Transitioning || _suppressDepth > 0) return;
 
         if (RunPending(PendingTurns.Dequeue()))
@@ -93,6 +135,7 @@ public static class PortalMovementPatch
 
         bool prevSkip = Movement.SkipSounds;
         Movement.SkipSounds = true;
+        Flushing = true;
         bool any = false;
         try
         {
@@ -102,6 +145,7 @@ public static class PortalMovementPatch
         finally
         {
             Movement.SkipSounds = prevSkip;
+            Flushing = false;
         }
 
         if (any) UndoManager.StopAnimations();
@@ -277,6 +321,7 @@ public static class PortalMovementPatch
     {
         Level level = exit.Level;
         if (level == null || !level.InBounds(exit.X, exit.Y)) return false;
+        if (GateDataPatch.IsBlocked(level, exit.X, exit.Y)) return false;
 
         Block at = level.blocks[exit.X, exit.Y];
         return at == null || ReferenceEquals(at, World.dummyBlock) || leaving.Contains(at);
@@ -599,7 +644,7 @@ internal static class PortalAudio
 
     public static void Teleported(PortalInfo entry, PortalInfo exit)
     {
-        if (!Enabled || Movement.SkipSounds) return;
+        if (!Enabled || (Movement.SkipSounds && !PortalMovementPatch.Flushing)) return;
 
         int from = PortalMovementPatch.Depth(entry.Level);
         int to = PortalMovementPatch.Depth(exit.Level);
