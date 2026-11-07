@@ -28,6 +28,9 @@ public static class PortalMovementPatch
     private static readonly MethodInfo SlideMethod = AccessTools.Method(typeof(Movement), "AttemptToSlide");
     private static readonly Queue<int> PendingTurns = new Queue<int>();
     private static readonly HashSet<Block> TeleportedThisTurn = new HashSet<Block>();
+    private static readonly HashSet<Block> RootBlocks = new HashSet<Block>();
+
+    internal static readonly Dictionary<Block, float[]> Eyes = new Dictionary<Block, float[]>();
 
     private static int _slideDepth;
     private static int _suppressDepth;
@@ -48,6 +51,7 @@ public static class PortalMovementPatch
     {
         PendingTurns.Clear();
         TeleportedThisTurn.Clear();
+        Eyes.Clear();
         _teleportTurn = -1;
         PortalAudio.Clear();
     }
@@ -147,6 +151,8 @@ public static class PortalMovementPatch
         foreach (Traveler t in travelers)
         {
             Block block = t.Block;
+            if (block.IsPlayer) Eyes[block] = new[] { block.eyeXOffset, block.eyeYOffset, block.eyeXOffsetTo, block.eyeYOffsetTo };
+
             Flips(t.Entry.Level, out bool fromH, out bool fromV);
             Flips(t.Exit.Level, out bool toH, out bool toV);
             bool deltaH = fromH != toH;
@@ -235,6 +241,12 @@ public static class PortalMovementPatch
             if (!CanTeleport(block) || TeleportedThisTurn.Contains(block)) continue;
             if (!PortalDataPatch.TryGetExit(level, entry.X, entry.Y, out PortalInfo exit)) continue;
 
+            if (block.IsPlayer && Compat.Has(typeof(Level), "nullRefBlock") && IsBanished(exit.Level))
+            {
+                exit = NullRefLanding(exit);
+                if (exit == null) continue;
+            }
+
             travelers.Add(new Traveler { Block = block, Entry = entry, Exit = exit });
         }
 
@@ -275,6 +287,46 @@ public static class PortalMovementPatch
         if (block == null || ReferenceEquals(block, World.dummyBlock) || block.OuterLevel == null) return false;
         if (block.IsPlayer) return TeleportPlayers;
         return block.SubLevel != null && !Compat.IsPinned(block);
+    }
+
+    internal static void SnapshotRoots()
+    {
+        RootBlocks.Clear();
+
+        foreach (Block block in World.blocks)
+        {
+            if (block != null && block.OuterLevel == null && !ReferenceEquals(block, World.dummyBlock)) RootBlocks.Add(block);
+        }
+    }
+
+    private static bool IsBanished(Level level)
+    {
+        if (level == null || level.InfZone || RootBlocks.Count == 0) return false;
+
+        Block exit = level.GetExitBlock();
+        if (exit == null || ReferenceEquals(exit, World.dummyBlock) || exit.OuterLevel != null) return false;
+        if (RootBlocks.Contains(exit)) return false;
+
+        return true;
+    }
+
+    private static PortalInfo NullRefLanding(PortalInfo exit)
+    {
+        Level zone = Compat.EnsureNullRefBlock(exit.Level)?.SubLevel;
+        if (zone == null) return null;
+
+        return new PortalInfo
+        {
+            Level = zone,
+            X = zone.width / 2,
+            Y = zone.height / 2,
+            Id = exit.Id,
+            Order = exit.Order,
+            Sequence = exit.Sequence,
+            H = exit.H,
+            S = exit.S,
+            V = exit.V
+        };
     }
 
     private static Block ExitOf(Level level)
@@ -385,6 +437,44 @@ public static class PortalMovementPatch
 }
 
 [HarmonyPatch]
+public static class PortalBumpFixPatch
+{
+    public static bool Prepare() => AccessTools.Method(typeof(Block), "UpdateAnimation") != null;
+
+    public static MethodBase TargetMethod() => AccessTools.Method(typeof(Block), "UpdateAnimation");
+
+    public static void Prefix(Block __instance, bool increment)
+    {
+        if (!__instance.Moving || !__instance.IsPlayer) return;
+        if (__instance.DrawXOffsetStart != 0f || __instance.DrawYOffsetStart != 0f) return;
+        if (__instance.Anim != Block.AnimType.NORMAL && __instance.Anim != Block.AnimType.ENTER_EXIT && __instance.Anim != Block.AnimType.JUMP_OUT) return;
+
+        float next = __instance.AnimT + (increment ? Time.deltaTime : 0f);
+        if (next > __instance.AnimLength) __instance.Anim = Block.AnimType.STILL;
+    }
+}
+
+[HarmonyPatch]
+public static class PortalEyePatch
+{
+    public static bool Prepare() => AccessTools.Method(typeof(Block), "UpdateAnimation") != null;
+
+    public static MethodBase TargetMethod() => AccessTools.Method(typeof(Block), "UpdateAnimation");
+
+    [HarmonyPriority(Priority.Last)]
+    public static void Postfix(Block __instance)
+    {
+        if (!PortalMovementPatch.Eyes.TryGetValue(__instance, out float[] e)) return;
+
+        __instance.eyeXOffset = e[0];
+        __instance.eyeYOffset = e[1];
+        __instance.eyeXOffsetTo = e[2];
+        __instance.eyeYOffsetTo = e[3];
+        if (!__instance.Moving) PortalMovementPatch.Eyes.Remove(__instance);
+    }
+}
+
+[HarmonyPatch]
 public static class PortalAfterAnimationPatch
 {
     public static bool Prepare() => AccessTools.Method(typeof(World), "Update") != null;
@@ -463,7 +553,7 @@ internal static class PortalAudio
 
     private const string SfxBus = "bus:/SFXSettingsMenu";
     private const float Volume = 1f;
-    private const float TargetPeak = 0.18f;
+    private const float TargetPeak = 0.2f;
     private const float FadeInSeconds = 0.004f;
     private const float FadeOutSeconds = 0.02f;
     private const float Cooldown = 0.05f;

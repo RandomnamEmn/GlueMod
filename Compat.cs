@@ -89,6 +89,19 @@ public static class Compat
         return block != null && Get(block, typeof(Block), "Pinned", false);
     }
 
+    public static Block EnsureNullRefBlock(Level level)
+    {
+        if (level == null) return null;
+
+        Block existing = Get<Block>(level, typeof(Level), "nullRefBlock");
+        if (existing != null) return existing;
+
+        try { AccessTools.Method(typeof(LoadLevel), "CreateNullRefZone")?.Invoke(null, new object[] { level }); }
+        catch { }
+
+        return Get<Block>(level, typeof(Level), "nullRefBlock");
+    }
+
     public static void Report(Action<string> log)
     {
         if (_reported || log == null) return;
