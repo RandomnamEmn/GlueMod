@@ -23,6 +23,7 @@ public static class PortalMovementPatch
         public Block Block;
         public PortalInfo Entry;
         public PortalInfo Exit;
+        public bool NullRef;
     }
 
     private static readonly MethodInfo SlideMethod = AccessTools.Method(typeof(Movement), "AttemptToSlide");
@@ -87,7 +88,7 @@ public static class PortalMovementPatch
     {
         if (_slideDepth != 1 || _suppressDepth > 0 || !__result || World.Transitioning) return;
         if (PortalDataPatch.TilePortals.Count == 0) return;
-        if ((dx != 0 || dy != 0) && Movement.Nudge) return;
+        if ((dx != 0 || dy != 0) && Modded.Nudge) return;
 
         int turn = World.MoveCount;
         if (!PendingTurns.Contains(turn)) PendingTurns.Enqueue(turn);
@@ -195,32 +196,33 @@ public static class PortalMovementPatch
         foreach (Traveler t in travelers)
         {
             Block block = t.Block;
-            if (block.IsPlayer) Eyes[block] = new[] { block.eyeXOffset, block.eyeYOffset, block.eyeXOffsetTo, block.eyeYOffsetTo };
+            if (block.IsPlayer) Eyes[block] = new[] { block.eyeXOffset, block.eyeYOffset, block.eyeXOffsetTo, block.eyeYOffsetTo, Time.unscaledTime + ZoomAnimLength + 0.05f };
 
             Flips(t.Entry.Level, out bool fromH, out bool fromV);
             Flips(t.Exit.Level, out bool toH, out bool toV);
             bool deltaH = fromH != toH;
             bool deltaV = fromV != toV;
 
-            moves.Add(new UndoManager.Move
+            var move = new UndoManager.Move
             {
                 block = block,
                 fromLevel = t.Entry.Level,
                 fromX = t.Entry.X,
                 fromY = t.Entry.Y,
                 fromFlipH = block.FlipH,
-                fromFlipV = block.FlipV,
                 toLevel = t.Exit.Level,
                 toX = t.Exit.X,
                 toY = t.Exit.Y,
                 toFlipH = block.FlipH != deltaH,
-                toFlipV = block.FlipV != deltaV,
                 dx = 0,
                 dy = 0,
                 AnimXScale = 1f,
                 AnimYScale = 1f,
                 MovedSinceRestart = block.MovedSinceRestart
-            });
+            };
+            bool blockFlipV = Modded.FlipV(block);
+            Modded.SetMoveFlipV(ref move, blockFlipV, blockFlipV != deltaV);
+            moves.Add(move);
 
             if (block == follow)
             {
@@ -249,9 +251,8 @@ public static class PortalMovementPatch
                 Draw.CameraMovedThisTurn = true;
             }
             current.FromCameraFlipH = Draw.FlipH;
-            current.FromCameraFlipV = Draw.FlipV;
             current.ToCameraFlipH = Draw.FlipH != camFlipH;
-            current.ToCameraFlipV = Draw.FlipV != camFlipV;
+            Modded.SyncCameraFlipV(current, camFlipV);
             UndoManager.TurnCompleted();
         }
         catch
@@ -264,7 +265,7 @@ public static class PortalMovementPatch
         foreach (Traveler t in travelers)
         {
             TeleportedThisTurn.Add(t.Block);
-            PortalAudio.Teleported(t.Entry, t.Exit);
+            PortalAudio.Teleported(t.Entry, t.Exit, t.NullRef);
         }
 
         UndoManager.CheckWinCondition();
@@ -285,13 +286,15 @@ public static class PortalMovementPatch
             if (!CanTeleport(block) || TeleportedThisTurn.Contains(block)) continue;
             if (!PortalDataPatch.TryGetExit(level, entry.X, entry.Y, out PortalInfo exit)) continue;
 
+            bool nullRef = false;
             if (block.IsPlayer && Compat.Has(typeof(Level), "nullRefBlock") && IsBanished(exit.Level))
             {
                 exit = NullRefLanding(exit);
                 if (exit == null) continue;
+                nullRef = true;
             }
 
-            travelers.Add(new Traveler { Block = block, Entry = entry, Exit = exit });
+            travelers.Add(new Traveler { Block = block, Entry = entry, Exit = exit, NullRef = nullRef });
         }
 
         travelers.Sort((a, b) => a.Entry.Sequence.CompareTo(b.Entry.Sequence));
@@ -475,7 +478,7 @@ public static class PortalMovementPatch
             if (exit == null) return;
 
             if (exit.FlipH) flipH = !flipH;
-            if (exit.FlipV) flipV = !flipV;
+            if (Modded.FlipV(exit)) flipV = !flipV;
             level = exit.OuterLevel;
         }
     }
@@ -511,11 +514,17 @@ public static class PortalEyePatch
     {
         if (!PortalMovementPatch.Eyes.TryGetValue(__instance, out float[] e)) return;
 
+        bool realMove = __instance.DrawXOffsetStart != 0f || __instance.DrawYOffsetStart != 0f;
+        if (!__instance.Moving || realMove || Time.unscaledTime > e[4])
+        {
+            PortalMovementPatch.Eyes.Remove(__instance);
+            return;
+        }
+
         __instance.eyeXOffset = e[0];
         __instance.eyeYOffset = e[1];
         __instance.eyeXOffsetTo = e[2];
         __instance.eyeYOffsetTo = e[3];
-        if (!__instance.Moving) PortalMovementPatch.Eyes.Remove(__instance);
     }
 }
 
@@ -606,9 +615,10 @@ internal static class PortalAudio
     private const int MaxErrors = 5;
     private const int EnterBase = 1;
     private const int ExitBase = 4;
+    private const int InvalidBase = 7;
     private const int Variants = 3;
 
-    private enum Cue { Normal = 0, Enter1 = 1, Enter2 = 2, Enter3 = 3, Exit1 = 4, Exit2 = 5, Exit3 = 6 }
+    private enum Cue { Normal = 0, Enter1 = 1, Enter2 = 2, Enter3 = 3, Exit1 = 4, Exit2 = 5, Exit3 = 6, Invalid1 = 7, Invalid2 = 8, Invalid3 = 9 }
 
     private struct Scheduled
     {
@@ -624,16 +634,19 @@ internal static class PortalAudio
         "PortalEnter3.ogg",
         "PortalExit1.ogg",
         "PortalExit2.ogg",
-        "PortalExit3.ogg"
+        "PortalExit3.ogg",
+        "PortalInvalid1.ogg",
+        "PortalInvalid2.ogg",
+        "PortalInvalid3.ogg"
     };
 
     private static readonly List<Scheduled> Pending = new List<Scheduled>();
     private static readonly FMOD.Sound[] Sounds = new FMOD.Sound[Files.Length];
     private static readonly bool[] Loaded = new bool[Files.Length];
     private static readonly bool[] Failed = new bool[Files.Length];
-    private static readonly float[] LastPlayed = { -10f, -10f, -10f, -10f, -10f, -10f, -10f };
+    private static readonly float[] LastPlayed = { -10f, -10f, -10f, -10f, -10f, -10f, -10f, -10f, -10f, -10f };
 
-    private static readonly int[] _lastVariant = { -1, -1 };
+    private static readonly int[] _lastVariant = { -1, -1, -1 };
 
     private static FMOD.System _core;
     private static FMOD.ChannelGroup _group;
@@ -642,9 +655,15 @@ internal static class PortalAudio
 
     public static void Clear() => Pending.Clear();
 
-    public static void Teleported(PortalInfo entry, PortalInfo exit)
+    public static void Teleported(PortalInfo entry, PortalInfo exit, bool nullRef)
     {
         if (!Enabled || (Movement.SkipSounds && !PortalMovementPatch.Flushing)) return;
+
+        if (nullRef)
+        {
+            Queue(Variant(InvalidBase, 2));
+            return;
+        }
 
         int from = PortalMovementPatch.Depth(entry.Level);
         int to = PortalMovementPatch.Depth(exit.Level);
@@ -669,8 +688,34 @@ internal static class PortalAudio
         else Pending.Add(new Scheduled { Cue = cue, Due = Time.unscaledTime + delay });
     }
 
+    private static bool _preloaded;
+
+    private static void Preload()
+    {
+        if (!Enabled || _errors >= MaxErrors)
+        {
+            _preloaded = true;
+            return;
+        }
+
+        try
+        {
+            if (!EnsureReady()) return;
+
+            for (int i = 0; i < Files.Length; i++) Load(i);
+            _preloaded = true;
+        }
+        catch (Exception e)
+        {
+            _errors++;
+            _ready = false;
+            Plugin.Log?.LogWarning($"[Portal] audio preload error {_errors}/{MaxErrors}: {e.Message}");
+        }
+    }
+
     public static void Tick()
     {
+        if (!_preloaded) Preload();
         if (Pending.Count == 0) return;
 
         float now = Time.unscaledTime;

@@ -131,7 +131,7 @@ public static class ConveyorMovementPatch
             _conveyedTurn = pending.MoveCount;
         }
 
-        bool nudge = Movement.Nudge;
+        bool nudge = Modded.Nudge;
         bool possess = Movement.Possess;
         object interloper = InterloperField?.GetValue(null);
         int moveCount = World.MoveCount;
@@ -152,7 +152,7 @@ public static class ConveyorMovementPatch
         {
             _processingPulse = false;
             World.MoveCount = moveCount;
-            Movement.Nudge = nudge;
+            Modded.Nudge = nudge;
             Movement.Possess = possess;
             InterloperField?.SetValue(null, interloper);
         }
@@ -178,8 +178,7 @@ public static class ConveyorMovementPatch
 
             UndoManager.CurrentTurn.FromCameraFlipH = Draw.FlipH;
             UndoManager.CurrentTurn.ToCameraFlipH = Draw.FlipH;
-            UndoManager.CurrentTurn.FromCameraFlipV = Draw.FlipV;
-            UndoManager.CurrentTurn.ToCameraFlipV = Draw.FlipV;
+            Modded.SyncCameraFlipV(UndoManager.CurrentTurn);
 
             if (!Slide(rider.Block, rider.Dx, rider.Dy)) continue;
 
@@ -190,7 +189,7 @@ public static class ConveyorMovementPatch
 
             if (!Movement.SkipSounds)
             {
-                FMODSquare.DoImpulseMovedSounds(rider.Block, UndoManager.CurrentTurn.AnimLength, false);
+                Modded.ImpulseMovedSounds(rider.Block, UndoManager.CurrentTurn.AnimLength);
             }
 
             UndoManager.TurnCompleted();
@@ -212,7 +211,7 @@ public static class ConveyorMovementPatch
             InterloperField?.SetValue(null, null);
         }
 
-        Movement.Nudge = false;
+        Modded.Nudge = false;
         Movement.Possess = false;
     }
 
@@ -308,7 +307,7 @@ public static class ConveyorMovementPatch
     {
         x = rider.X + rider.Dx;
         y = rider.Y + rider.Dy;
-        Movement.wrapTargetPos(rider.Level, ref x, ref y);
+        Modded.WrapTargetPos(rider.Level, ref x, ref y);
     }
 
     private static int CompareShiftOrder(Rider a, Rider b)

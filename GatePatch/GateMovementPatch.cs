@@ -36,7 +36,7 @@ public class GateMovementPatch
 
         try
         {
-            Movement.wrapTargetPos(targetLevel, ref targetX, ref targetY);
+            Modded.WrapTargetPos(targetLevel, ref targetX, ref targetY);
             if (!GateDataPatch.IsBlocked(targetLevel, targetX, targetY)) return true;
 
             if (Movement.moves.Count > 0) popMove();

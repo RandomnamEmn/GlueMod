@@ -228,7 +228,7 @@ public class GlueMovementPatch
             if (state.Group == null) return;
             Snapshot snap = state.Snap;
 
-            if (!result || Movement.Nudge)
+            if (!result || Modded.Nudge)
             {
                 ReleaseClaims(snap.ClaimMark);
                 return;
@@ -411,7 +411,7 @@ public class GlueMovementPatch
 
     private static bool SlideMember(Block member, int dx, int dy, HashSet<Block> groupSet)
     {
-        bool nudgeBefore = Movement.Nudge;
+        bool nudgeBefore = Modded.Nudge;
         bool possessBefore = Movement.Possess;
         object interloperBefore = InterloperField?.GetValue(null);
 
@@ -426,7 +426,7 @@ public class GlueMovementPatch
         finally
         {
             Unforce(forced);
-            Movement.Nudge = nudgeBefore;
+            Modded.Nudge = nudgeBefore;
             Movement.Possess = possessBefore;
             InterloperField?.SetValue(null, interloperBefore);
         }
@@ -446,7 +446,7 @@ public class GlueMovementPatch
 
         int tx = member.xpos + dx;
         int ty = member.ypos + dy;
-        Movement.wrapTargetPos(level, ref tx, ref ty);
+        Modded.WrapTargetPos(level, ref tx, ref ty);
         if (!level.InBounds(tx, ty)) return false;
 
         Block atTarget = level.blocks[tx, ty];
@@ -460,7 +460,7 @@ public class GlueMovementPatch
         Level level = member.OuterLevel;
         int tx = member.xpos + dx;
         int ty = member.ypos + dy;
-        Movement.wrapTargetPos(level, ref tx, ref ty);
+        Modded.WrapTargetPos(level, ref tx, ref ty);
 
         Movement.Move entry = default(Movement.Move);
         entry.block = member;
@@ -581,7 +581,7 @@ public class GlueMovementPatch
 
         int tx = member.xpos + dx;
         int ty = member.ypos + dy;
-        Movement.wrapTargetPos(level, ref tx, ref ty);
+        Modded.WrapTargetPos(level, ref tx, ref ty);
         if (level.InBounds(tx, ty)) return false;
 
         int cdx = dx;
@@ -593,12 +593,12 @@ public class GlueMovementPatch
             if (exit == null) return false;
 
             if (exit.FlipH) cdx = -cdx;
-            if (exit.FlipV) cdy = -cdy;
+            if (Modded.FlipV(exit)) cdy = -cdy;
 
             Level parent = exit.OuterLevel;
             int px = exit.xpos + cdx;
             int py = exit.ypos + cdy;
-            Movement.wrapTargetPos(parent, ref px, ref py);
+            Modded.WrapTargetPos(parent, ref px, ref py);
             if (parent.InBounds(px, py))
             {
                 Block beyond = parent.blocks[px, py];
@@ -728,9 +728,9 @@ public class GlueMovementPatch
             CamYS = turn.CamYS,
             WentToInfZoneChanged = turn.WentToInfZoneChanged,
             ToCameraFlipH = turn.ToCameraFlipH,
-            ToCameraFlipV = turn.ToCameraFlipV,
+            ToCameraFlipV = Modded.ToCameraFlipV(turn),
             CameraMovedThisTurn = Draw.CameraMovedThisTurn,
-            Nudge = Movement.Nudge,
+            Nudge = Modded.Nudge,
             Possess = Movement.Possess,
             Interloper = InterloperField?.GetValue(null),
             PhantomCounts = new Dictionary<Level, int>(),
@@ -745,7 +745,7 @@ public class GlueMovementPatch
             {
                 Target = b,
                 TempFlipH = b.TempFlipH,
-                TempFlipV = b.TempFlipV,
+                TempFlipV = Modded.TempFlipV(b),
                 TempInnerPush = b.TempInnerPush,
                 JustInfEntered = b.justInfEntered,
                 JustEnteredArray = b.justEnteredArray
@@ -773,10 +773,10 @@ public class GlueMovementPatch
         turn.CamYS = snap.CamYS;
         turn.WentToInfZoneChanged = snap.WentToInfZoneChanged;
         turn.ToCameraFlipH = snap.ToCameraFlipH;
-        turn.ToCameraFlipV = snap.ToCameraFlipV;
+        Modded.SetToCameraFlipV(turn, snap.ToCameraFlipV);
 
         Draw.CameraMovedThisTurn = snap.CameraMovedThisTurn;
-        Movement.Nudge = snap.Nudge;
+        Modded.Nudge = snap.Nudge;
         Movement.Possess = snap.Possess;
         InterloperField?.SetValue(null, snap.Interloper);
 
@@ -796,7 +796,7 @@ public class GlueMovementPatch
         foreach (BlockTemp t in snap.Blocks)
         {
             t.Target.TempFlipH = t.TempFlipH;
-            t.Target.TempFlipV = t.TempFlipV;
+            Modded.SetTempFlipV(t.Target, t.TempFlipV);
             t.Target.TempInnerPush = t.TempInnerPush;
             t.Target.justInfEntered = t.JustInfEntered;
             t.Target.justEnteredArray = t.JustEnteredArray;
@@ -929,7 +929,7 @@ public class GlueMovementPatch
 
             int nx = block.xpos + vx;
             int ny = block.ypos + vy;
-            Movement.wrapTargetPos(level, ref nx, ref ny);
+            Modded.WrapTargetPos(level, ref nx, ref ny);
             if (level.InBounds(nx, ny))
             {
                 Block neighbor = level.blocks[nx, ny];
@@ -969,8 +969,8 @@ public class GlueMovementPatch
             if (exit == null) return;
 
             if (exit.FlipH) { cvx = -cvx; cdx = -cdx; }
-            if (exit.FlipV) { cvy = -cvy; cdy = -cdy; }
-            bool mirrorsSpan = horizontal ? exit.FlipV : exit.FlipH;
+            if (Modded.FlipV(exit)) { cvy = -cvy; cdy = -cdy; }
+            bool mirrorsSpan = horizontal ? Modded.FlipV(exit) : exit.FlipH;
             if (mirrorsSpan)
             {
                 double old = lo;
@@ -984,7 +984,7 @@ public class GlueMovementPatch
 
             int px = exit.xpos + cvx;
             int py = exit.ypos + cvy;
-            Movement.wrapTargetPos(parent, ref px, ref py);
+            Modded.WrapTargetPos(parent, ref px, ref py);
             if (parent.InBounds(px, py))
             {
                 CollectBeyond(parent.blocks[px, py], cvx, cvy, cdx, cdy, lo, hi, horizontal, dir, ownGlue, true, true, true, 0, output);
@@ -1020,8 +1020,8 @@ public class GlueMovementPatch
         {
             int svx = vx, svy = vy, sdx = cdx, sdy = cdy;
             if (n.FlipH) { svx = -svx; sdx = -sdx; }
-            if (n.FlipV) { svy = -svy; sdy = -sdy; }
-            bool mirrorsSpan = horizontal ? n.FlipV : n.FlipH;
+            if (Modded.FlipV(n)) { svy = -svy; sdy = -sdy; }
+            bool mirrorsSpan = horizontal ? Modded.FlipV(n) : n.FlipH;
             double a = mirrorsSpan ? 1.0 - hi : lo;
             double b = mirrorsSpan ? 1.0 - lo : hi;
 
@@ -1063,7 +1063,7 @@ internal static class GlueTransfer
             if (move.block == null) continue;
 
             bool flippedH = move.toFlipH != move.fromFlipH;
-            bool flippedV = move.toFlipV != move.fromFlipV;
+            bool flippedV = Modded.MoveToFlipV(move) != Modded.MoveFromFlipV(move);
             if (!flippedH && !flippedV) continue;
 
             if (!GlueDataPatch.BlockGlues.TryGetValue(move.block, out GlueDir glue)) continue;

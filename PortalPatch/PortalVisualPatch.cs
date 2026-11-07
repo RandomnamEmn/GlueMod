@@ -220,35 +220,7 @@ public class PortalDrawBlockPatch
             Block block = DrawBridge.BlockOf(__0);
             if (block == null || !PortalTileIndex.Has(block.SubLevel)) return;
 
-            DrawBridge.EnqueueLate(__0);
-        }
-        catch (Exception e)
-        {
-            DrawBridge.Error(e);
-        }
-    }
-}
-
-[HarmonyPatch]
-public class PortalDrawTicketPatch
-{
-    public static bool Prepare()
-    {
-        return DrawBridge.Init();
-    }
-
-    public static MethodBase TargetMethod()
-    {
-        return AccessTools.Method(typeof(Draw), "DrawThisTicket");
-    }
-
-    public static void Postfix(object __0)
-    {
-        if (!DrawBridge.Ready) return;
-
-        try
-        {
-            if (DrawBridge.IsLateTicket(__0)) PortalDraw.DrawTicket(__0);
+            PortalDraw.DrawTicket(__0);
         }
         catch (Exception e)
         {

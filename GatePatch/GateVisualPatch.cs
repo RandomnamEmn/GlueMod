@@ -493,35 +493,6 @@ internal static class GateDraw
     }
 }
 
-[HarmonyPatch]
-public class GateDrawBlockPatch
-{
-    public static bool Prepare() => DrawBridge.Init();
-
-    public static MethodBase TargetMethod() => AccessTools.Method(typeof(Draw), "DrawBlock");
-
-    public static void Postfix(object __0)
-    {
-        if (!DrawBridge.Ready) return;
-
-        try
-        {
-            Block block = DrawBridge.BlockOf(__0);
-            if (block == null || !GateTileIndex.HasBoxes(block.SubLevel)) return;
-
-            if (GlueDataPatch.BlockGlues.ContainsKey(block) || TileGlueIndex.Has(block.SubLevel)) return;
-            if (OneWayDataPatch.BlockPassage.ContainsKey(block) || OneWayTileIndex.Has(block.SubLevel)) return;
-
-            DrawBridge.EnqueueLate(__0);
-        }
-        catch (Exception e)
-        {
-            DrawBridge.Error(e);
-        }
-    }
-}
-
-[HarmonyPatch]
 public class GateDrawTicketPatch
 {
     internal readonly struct CellMap
@@ -601,38 +572,6 @@ public class GateDrawTicketPatch
             w = cellRight - cellLeft;
             h = cellBottom - cellTop;
         }
-    }
-
-    public static bool Prepare() => DrawBridge.Init();
-
-    public static MethodBase TargetMethod() => AccessTools.Method(typeof(Draw), "DrawThisTicket");
-
-    public static void Postfix(object __0)
-    {
-        if (!DrawBridge.Ready) return;
-
-        try
-        {
-            if (DrawBridge.IsLateTicket(__0)) Replay(__0);
-        }
-        catch (Exception e)
-        {
-            DrawBridge.Error(e);
-        }
-    }
-
-    private static void Replay(object ticket)
-    {
-        DrawBridge.Geom geom = DrawBridge.Read(ticket);
-        Block block = geom.Block;
-        if (block == null) return;
-
-        Level sub = block.SubLevel;
-        if (sub == null || sub.width <= 0 || sub.height <= 0 || !GateTileIndex.HasBoxes(sub)) return;
-        if (!CellMap.TryCreate(geom, sub, out CellMap cells)) return;
-
-        ClipBox clip = DrawBridge.CurrentClip();
-        DrawGateTiles(sub, cells, clip, false);
     }
 
     private static readonly Dictionary<GateButton, (double sx, double sy, int n)> ButtonSums = new();
@@ -750,6 +689,7 @@ public class GateButtonLayerPatch
             GateDrawTicketPatch.CollectButtons(sub, cells);
             GateDrawTicketPatch.CollectGates(sub, cells);
             GateDrawTicketPatch.DrawGateLinks(clip);
+            GateDrawTicketPatch.DrawGateTiles(sub, cells, clip, false);
             GateDrawTicketPatch.DrawGateTiles(sub, cells, clip, true);
             GateDrawTicketPatch.DrawButtons(sub, cells, clip);
         }

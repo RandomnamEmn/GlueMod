@@ -127,9 +127,8 @@ public class OneWayDrawBlockPatch
             Block block = DrawBridge.BlockOf(__0);
             if (block == null) return;
             if (!OneWayDataPatch.BlockPassage.ContainsKey(block) && !OneWayTileIndex.Has(block.SubLevel)) return;
-            if (GlueDataPatch.BlockGlues.ContainsKey(block) || TileGlueIndex.Has(block.SubLevel)) return;
 
-            DrawBridge.EnqueueLate(__0);
+            OneWayDrawTicketPatch.DrawOnlyTicket(__0);
         }
         catch (Exception e)
         {
@@ -138,30 +137,9 @@ public class OneWayDrawBlockPatch
     }
 }
 
-[HarmonyPatch]
 public class OneWayDrawTicketPatch
 {
-    public static bool Prepare() => DrawBridge.Init();
-
-    public static MethodBase TargetMethod() => AccessTools.Method(typeof(Draw), "DrawThisTicket");
-
-    public static void Postfix(object __0)
-    {
-        if (!DrawBridge.Ready) return;
-
-        try
-        {
-            if (!DrawBridge.IsLateTicket(__0)) return;
-
-            DrawOnlyTicket(__0);
-        }
-        catch (Exception e)
-        {
-            DrawBridge.Error(e);
-        }
-    }
-
-    private static void DrawOnlyTicket(object ticket)
+    internal static void DrawOnlyTicket(object ticket)
     {
         DrawBridge.Geom g = DrawBridge.Read(ticket);
         Block block = g.Block;
@@ -217,11 +195,16 @@ public class OneWayDrawTicketPatch
 [HarmonyPatch]
 public class OneWayDrawWallPatch
 {
-    public static bool Prepare() => DrawBridge.Init();
+    public static bool Prepare() => DrawBridge.Init() && Needs.WallFlipV;
 
     public static MethodBase TargetMethod() => AccessTools.Method(typeof(Draw), "DrawWall");
 
     public static void Postfix(double x, double y, double w, double h, Block block, bool wallFlipH, bool wallFlipV)
+    {
+        Apply(x, y, w, h, block);
+    }
+
+    internal static void Apply(double x, double y, double w, double h, Block block)
     {
         if (!DrawBridge.Ready) return;
 
@@ -246,6 +229,19 @@ public class OneWayDrawWallPatch
         {
             DrawBridge.Error(e);
         }
+    }
+}
+
+[HarmonyPatch]
+public class OneWayDrawWallVanillaPatch
+{
+    public static bool Prepare() => DrawBridge.Init() && !Needs.WallFlipV;
+
+    public static MethodBase TargetMethod() => AccessTools.Method(typeof(Draw), "DrawWall");
+
+    public static void Postfix(double x, double y, double w, double h, Block block, bool wallFlipH)
+    {
+        OneWayDrawWallPatch.Apply(x, y, w, h, block);
     }
 }
 

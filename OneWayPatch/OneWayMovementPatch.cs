@@ -47,9 +47,9 @@ public class OneWayMovementPatch
                 if (!Allows(OneWayDataPatch.GetBlock(move.fromLevelBlock), isPlayer)) return Veto(ref __result);
             }
 
-            Movement.wrapTargetPos(targetLevel, ref targetX, ref targetY);
+            Modded.WrapTargetPos(targetLevel, ref targetX, ref targetY);
 
-            if (!targetLevel.InBoundsHole(targetX, targetY)) return true;
+            if (!Modded.InBoundsHole(targetLevel, targetX, targetY)) return true;
 
             if (!Allows(OneWayDataPatch.GetTile(targetLevel, targetX, targetY), isPlayer)) return Veto(ref __result);
 
@@ -68,7 +68,7 @@ public class OneWayMovementPatch
         {
             if (block == null || level == null || ReferenceEquals(block, World.dummyBlock)) return true;
             if (!block.IsPlayer && (block.SubLevel == null || Compat.IsPinned(block))) return true;
-            if (!level.InBoundsHole(x, y)) return true;
+            if (!Modded.InBoundsHole(level, x, y)) return true;
 
             return Allows(OneWayDataPatch.GetTile(level, x, y), block.IsPlayer);
         }

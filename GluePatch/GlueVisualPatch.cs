@@ -27,7 +27,7 @@ internal static class GlueDraw
         ClipBox clip = DrawBridge.CurrentClip();
 
         bool parentH = g.Phantom ? g.FlipH != (block.FlipH != block.FadeFlipH) : g.FlipH != block.FlipH;
-        bool parentV = g.Phantom ? g.FlipV != (block.FlipV != block.FadeFlipV) : g.FlipV != block.FlipV;
+        bool parentV = g.Phantom ? g.FlipV != (Modded.FlipV(block) != Modded.FadeFlipV(block)) : g.FlipV != Modded.FlipV(block);
 
         if (GlueDataPatch.BlockGlues.TryGetValue(block, out GlueDir blockGlue) && blockGlue != GlueDir.None)
         {
@@ -35,7 +35,7 @@ internal static class GlueDraw
             if (g.Phantom)
             {
                 if (block.FadeFlipH) glue = GlueShapes.MirrorHorizontal(glue);
-                if (block.FadeFlipV) glue = GlueShapes.MirrorVertical(glue);
+                if (Modded.FadeFlipV(block)) glue = GlueShapes.MirrorVertical(glue);
             }
             if (parentH) glue = GlueShapes.MirrorHorizontal(glue);
             if (parentV) glue = GlueShapes.MirrorVertical(glue);
@@ -281,7 +281,7 @@ public class GlueDrawWallPatch
 {
     public static bool Prepare()
     {
-        return DrawBridge.Init();
+        return DrawBridge.Init() && Needs.WallFlipV;
     }
 
     public static MethodBase TargetMethod()
@@ -367,5 +367,33 @@ public class GlueAnimationPatch
     private static bool Near(float a, float b)
     {
         return Mathf.Abs(a - b) <= Epsilon;
+    }
+}
+
+[HarmonyPatch]
+public class GlueDrawWallVanillaPatch
+{
+    public static bool Prepare()
+    {
+        return DrawBridge.Init() && !Needs.WallFlipV;
+    }
+
+    public static MethodBase TargetMethod()
+    {
+        return AccessTools.Method(typeof(Draw), "DrawWall");
+    }
+
+    public static void Postfix(double x, double y, double w, double h, Block block, bool wallFlipH)
+    {
+        if (!DrawBridge.Ready) return;
+
+        try
+        {
+            GlueDraw.DrawWallGlue(x, y, w, h, block, wallFlipH, false);
+        }
+        catch (Exception e)
+        {
+            DrawBridge.Error(e);
+        }
     }
 }

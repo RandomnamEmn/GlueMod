@@ -28,13 +28,12 @@ public static class Idle // thats right baby
         bool actionFloor = false;
         if (Prefs.AllowSkippingAnimation)
         {
-            Movement.IceMoveInf = false;
+            Modded.IceBegin();
             Movement.SkipSounds = true;
-            Movement.IceLimit = true;
             while (World.multiPlayerQueued) World.DoNextMultiPlayerImpulse();
-            Movement.IceLimit = false;
+            Modded.IceEnd();
             Movement.SkipSounds = false;
-            if (Movement.IceMoveInf) UndoManager.Undo(noRedo: true);
+            Modded.UndoIfIceMoveInf();
 
             if (World.AnyBlockMoving)
             {

@@ -31,7 +31,7 @@ internal static class DrawBridge
     private static Type _ticketEnum;
     private static FieldInfo _fType, _fBlock, _fX, _fY, _fW, _fH, _fFlipH, _fFlipV, _fPhantom;
     private static FieldInfo _fQShine, _fClamp, _fClampRect;
-    private static MethodInfo _copy, _enqueue;
+    private static MethodInfo _copy, _clone, _enqueue;
     private static object _lateTypeValue;
     private static int _lateTypeInt;
 
@@ -63,11 +63,12 @@ internal static class DrawBridge
             _fW = Need(_ticketType, "width");
             _fH = Need(_ticketType, "height");
             _fFlipH = Need(_ticketType, "flipH");
-            _fFlipV = Need(_ticketType, "flipV");
+            _fFlipV = AccessTools.Field(_ticketType, "flipV");
             _fPhantom = Need(_ticketType, "phantom");
 
             _copy = AccessTools.Method(_ticketType, "copy");
-            if (_copy == null) throw new MissingMethodException("DrawTicket.copy");
+            _clone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (_copy == null && _clone == null) throw new MissingMethodException("DrawTicket.copy");
 
             _fQShine = Need(typeof(Draw), "qShine");
             _fClamp = Need(typeof(Draw), "clamp");
@@ -137,7 +138,7 @@ internal static class DrawBridge
         _lastX = g.X; _lastY = g.Y; _lastW = g.W; _lastH = g.H;
         _lastFlipH = g.FlipH; _lastFlipV = g.FlipV; _lastPhantom = g.Phantom;
 
-        object copy = _copy.Invoke(ticket, null);
+        object copy = (_copy ?? _clone).Invoke(ticket, null);
         _fType.SetValue(copy, _lateTypeValue);
         _enqueue.Invoke(_fQShine.GetValue(null), new object[] { copy });
     }
@@ -152,7 +153,7 @@ internal static class DrawBridge
             W = (double)_fW.GetValue(ticket),
             H = (double)_fH.GetValue(ticket),
             FlipH = (bool)_fFlipH.GetValue(ticket),
-            FlipV = (bool)_fFlipV.GetValue(ticket),
+            FlipV = _fFlipV != null && (bool)_fFlipV.GetValue(ticket),
             Phantom = (bool)_fPhantom.GetValue(ticket)
         };
     }
