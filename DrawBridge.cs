@@ -63,10 +63,12 @@ internal static class DrawBridge
             _fW = Need(_ticketType, "width");
             _fH = Need(_ticketType, "height");
             _fFlipH = Need(_ticketType, "flipH");
-            _fFlipV = AccessTools.Field(_ticketType, "flipV");
+            _fFlipV = Compat.Field(_ticketType, "flipV");
+            if (_fFlipV == null) Plugin.Log?.LogInfo("[Draw] DrawTicket.flipV: function not found - vertical flips ignored.");
             _fPhantom = Need(_ticketType, "phantom");
 
-            _copy = AccessTools.Method(_ticketType, "copy");
+            _copy = Compat.Method(_ticketType, "copy");
+            if (_copy == null) Plugin.Log?.LogInfo("[Draw] DrawTicket.copy: function not found - cloning tickets instead.");
             _clone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
             if (_copy == null && _clone == null) throw new MissingMethodException("DrawTicket.copy");
 

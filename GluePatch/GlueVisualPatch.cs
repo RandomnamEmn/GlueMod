@@ -281,7 +281,7 @@ public class GlueDrawWallPatch
 {
     public static bool Prepare()
     {
-        return DrawBridge.Init() && Needs.WallFlipV;
+        return DrawBridge.Init() && Modded.HasWallFlipV;
     }
 
     public static MethodBase TargetMethod()
@@ -375,7 +375,7 @@ public class GlueDrawWallVanillaPatch
 {
     public static bool Prepare()
     {
-        return DrawBridge.Init() && !Needs.WallFlipV;
+        return DrawBridge.Init() && !Modded.HasWallFlipV;
     }
 
     public static MethodBase TargetMethod()

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using HarmonyLib;
 
@@ -96,6 +97,22 @@ public class ParseLinePatch
     private static int _idBefore;
     private static int _floorsBefore;
 
+    private static readonly (string line, int slot, int bits)[] UsefulModBits =
+    {
+        ("Block", 14, 2),
+        ("Ref", 13, 2),
+    };
+
+    private static readonly (string line, int slot, string value)[] UsefulModLines =
+    {
+        ("Floor", 3, "LaunchPad"),
+        ("Floor", 3, "LandingPad"),
+        ("Floor", 3, "Buttont"),
+        ("Floor", 3, "PlayerButtont"),
+    };
+
+    private static bool _usefulModNoted;
+
     private static int _refLineCount;
     internal static readonly Dictionary<int, List<string>> RefGlueByIndex = new Dictionary<int, List<string>>();
     internal static readonly List<(int x, int y, string tag)> PendingTopTiles =
@@ -121,6 +138,35 @@ public class ParseLinePatch
         return true;
     }
 
+    private static bool StripUsefulModTags(string first, string[] args)
+    {
+        foreach (var (line, slot, value) in UsefulModLines)
+        {
+            if (line != first || args.Length <= slot || args[slot] != value) continue;
+            NoteUsefulMod();
+            return true;
+        }
+
+        foreach (var (line, slot, bits) in UsefulModBits)
+        {
+            if (line != first || args.Length <= slot) continue;
+            if (!int.TryParse(args[slot], NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)) continue;
+            if ((number & bits) == 0) continue;
+
+            args[slot] = (number & ~bits).ToString(CultureInfo.InvariantCulture);
+            NoteUsefulMod();
+        }
+
+        return false;
+    }
+
+    private static void NoteUsefulMod()
+    {
+        if (_usefulModNoted) return;
+        _usefulModNoted = true;
+        Plugin.Log?.LogInfo("[Glue] Vanilla build: ignoring UsefulMod-only level tags (vertical flip bit, extra floor types).");
+    }
+
     internal static void ResetForLoad()
     {
         _pendingTags.Clear();
@@ -140,6 +186,8 @@ public class ParseLinePatch
         try
         {
             string first = args[0].TrimStart('\t');
+
+            if (Modded.IsVanilla && StripUsefulModTags(first, args)) return false;
 
             int refIndex = first == "Ref" ? _refLineCount++ : -1;
 

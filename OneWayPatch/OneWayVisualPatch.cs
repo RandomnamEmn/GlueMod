@@ -195,7 +195,7 @@ public class OneWayDrawTicketPatch
 [HarmonyPatch]
 public class OneWayDrawWallPatch
 {
-    public static bool Prepare() => DrawBridge.Init() && Needs.WallFlipV;
+    public static bool Prepare() => DrawBridge.Init() && Modded.HasWallFlipV;
 
     public static MethodBase TargetMethod() => AccessTools.Method(typeof(Draw), "DrawWall");
 
@@ -235,7 +235,7 @@ public class OneWayDrawWallPatch
 [HarmonyPatch]
 public class OneWayDrawWallVanillaPatch
 {
-    public static bool Prepare() => DrawBridge.Init() && !Needs.WallFlipV;
+    public static bool Prepare() => DrawBridge.Init() && !Modded.HasWallFlipV;
 
     public static MethodBase TargetMethod() => AccessTools.Method(typeof(Draw), "DrawWall");
 

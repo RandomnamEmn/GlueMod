@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
-using HarmonyLib;
 
 namespace GlueMod;
 
@@ -30,7 +29,55 @@ public static class Compat
         ("?LIP", typeof(Level), "localInnerPush"),
         ("?LAO", typeof(Level), "localAttemptOrder"),
         ("banish_fix", typeof(World), "banishFix"),
+        ("?ICL", typeof(Movement), "IceLimit"),
+        ("?ICM", typeof(Movement), "IceMoveInf"),
     };
+
+    private static readonly (string label, Type type, string name)[] KnownMethods =
+    {
+        ("?HOL", typeof(Level), "InBoundsHole"),
+        ("?WRT", typeof(Movement), "wrapTargetPos"),
+    };
+
+    private const BindingFlags AnyMember = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    public static FieldInfo Field(Type type, string name)
+    {
+        for (Type t = type; t != null; t = t.BaseType)
+        {
+            FieldInfo found = t.GetField(name, AnyMember);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    public static PropertyInfo Property(Type type, string name)
+    {
+        for (Type t = type; t != null; t = t.BaseType)
+        {
+            PropertyInfo found = t.GetProperty(name, AnyMember);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    public static List<MethodInfo> Methods(Type type, string name)
+    {
+        var result = new List<MethodInfo>();
+        for (Type t = type; t != null; t = t.BaseType)
+        {
+            foreach (MethodInfo method in t.GetMethods(AnyMember))
+                if (method.Name == name) result.Add(method);
+            if (result.Count > 0) break;
+        }
+        return result;
+    }
+
+    public static MethodInfo Method(Type type, string name)
+    {
+        List<MethodInfo> all = Methods(type, name);
+        return all.Count > 0 ? all[0] : null;
+    }
 
     public static bool MethodExists(Type type, string name)
     {
@@ -42,7 +89,7 @@ public static class Compat
             if (MethodCache.TryGetValue(key, out bool cached)) return cached;
 
             bool exists;
-            try { exists = AccessTools.Method(type, name) != null; }
+            try { exists = Method(type, name) != null; }
             catch { exists = false; }
 
             MethodCache[key] = exists;
@@ -54,10 +101,9 @@ public static class Compat
     {
         try
         {
-            MethodInfo info = AccessTools.Method(type, method);
-            if (info == null) return false;
-            foreach (ParameterInfo p in info.GetParameters())
-                if (p.Name == param) return true;
+            foreach (MethodInfo info in Methods(type, method))
+                foreach (ParameterInfo p in info.GetParameters())
+                    if (p.Name == param) return true;
         }
         catch
         {
@@ -77,8 +123,8 @@ public static class Compat
             MemberInfo found = null;
             try
             {
-                found = AccessTools.Field(type, name);
-                if (found == null) found = AccessTools.Property(type, name);
+                found = Field(type, name);
+                if (found == null) found = Property(type, name);
             }
             catch
             {
@@ -192,7 +238,7 @@ public static class Compat
         if (!_createResolved)
         {
             _createResolved = true;
-            try { _createNullRefZone = AccessTools.Method(typeof(LoadLevel), "CreateNullRefZone"); }
+            try { _createNullRefZone = Method(typeof(LoadLevel), "CreateNullRefZone"); }
             catch { }
         }
 
@@ -212,7 +258,13 @@ public static class Compat
         foreach (var (label, type, name) in Known)
         {
             bool present = Has(type, name);
-            log($"[Glue] {label} ({type.Name}.{name}): {(present ? "present" : "missing - ignored")}");
+            log($"[Glue] {label} ({type.Name}.{name}): {(present ? "present" : "function not found")}");
+        }
+
+        foreach (var (label, type, name) in KnownMethods)
+        {
+            bool present = MethodExists(type, name);
+            log($"[Glue] {label} ({type.Name}.{name}): {(present ? "present" : "function not found")}");
         }
     }
 }

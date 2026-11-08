@@ -79,7 +79,7 @@ public class GlueMovementPatch
     private static bool _retrying;
 
     private static readonly FieldInfo InterloperField = AccessTools.Field(typeof(Movement), "Interloper");
-    private static readonly FieldInfo LocalAttemptOrderField = AccessTools.Field(typeof(Level), "localAttemptOrder");
+    private static readonly FieldInfo LocalAttemptOrderField = Compat.Field(typeof(Level), "localAttemptOrder");
     private static readonly MethodInfo AttemptToSlideMethod = AccessTools.Method(typeof(Movement), "AttemptToSlide");
 
     private static bool DebugOn
@@ -113,7 +113,7 @@ public class GlueMovementPatch
             return false;
         }
         if (LocalAttemptOrderField == null)
-            Plugin.Log?.LogWarning("[Glue] Level.localAttemptOrder missing - glue across references can't force 'enter' and may push instead.");
+            Plugin.Log?.LogInfo("[Glue] Level.localAttemptOrder: function not found - glue across references may push instead of entering.");
         return true;
     }
 
