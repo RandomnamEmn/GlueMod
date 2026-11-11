@@ -156,6 +156,8 @@ internal static class GateAudio
 
     public static bool Scheduling;
 
+    public static bool Undoing => _origin == Origin.Undo;
+
     private const float StartDelay = 0.08f;
 
     private static readonly List<Scheduled> Pending = new List<Scheduled>();
@@ -191,6 +193,7 @@ internal static class GateAudio
     public static void Settle(bool undo, bool silent)
     {
         if (undo || silent) Pending.Clear();
+        if (silent) GateDataPatch.ResetLatches();
 
         _origin = undo ? Origin.Undo : Origin.Move;
         _silent = silent || Movement.SkipSounds;

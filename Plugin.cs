@@ -7,34 +7,28 @@ using HarmonyLib;
 
 namespace GlueMod;
 
-[BepInPlugin("com.you.gluemod", "Glue Mod", "1.0.0")]
+[BepInPlugin("TheBoi.GlueMod", "Glue Mod", "1.0")]
 public class Plugin : BaseUnityPlugin
 {
     public static ManualLogSource Log;
-    public static ConfigEntry<bool> CrossReferenceGlue;
-    public static ConfigEntry<bool> DebugLogging;
+    public static ConfigEntry<bool> DisablePlayerOrderDelay;
     private void Awake()
     {
         Log = Logger;
-        CrossReferenceGlue = Config.Bind(
-            "Glue",
-            "CrossReferenceGlue",
-            true,
-            "Glue stays bonded between blocks that visibly touch across the border of references (e.g. a glued box at the edge of one reference and a box at the edge of the reference next to it). Turn off to only bond blocks inside the same level.");
-        DebugLogging = Config.Bind(
-            "Debug",
-            "Logging",
+        DisablePlayerOrderDelay = Config.Bind(
+            "Conveyor",
+            "DisablePlayerOrderDelay",
             false,
-            "Log every glued group that gets pushed (members, levels, directions) and the decision made for it.");
+            "Visual only: the player and conveyor sequence is processed in the same order, but without waiting for each animation so everything looks like it moves at once. although a step that would move a block twice, push something, or interact with a reference still waits so nothing visually teleports.");
         Log.LogInfo("Glue Mod is loading...");
 
         // tell the level parser which tags exist, MUST happen before any level is parsed due to LoadLevel logic.
         GlueDataPatch.Register();
         OneWayDataPatch.Register();
-		ConveyorDataPatch.Register();
+        ConveyorDataPatch.Register();
         GateDataPatch.Register();
         PortalDataPatch.Register();
-        var harmony = new Harmony("com.you.gluemod");
+        var harmony = new Harmony("TheBoi.gluemod");
         int applied = 0;
         int failed = 0;
         foreach (Type type in AccessTools.GetTypesFromAssembly(typeof(Plugin).Assembly))
@@ -70,4 +64,4 @@ public class World_GoToLevel_Patch
     {
         LevelTags.ClearAll();
     }
-}   
+}

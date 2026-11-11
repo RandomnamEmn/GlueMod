@@ -77,7 +77,7 @@ public static class LevelTags
         for (int i = 0; i < Handlers.Count; i++)
         {
             try { Handlers[i].Clear(); }
-            catch (Exception e) { Plugin.Log?.LogError($"[Glue] Clear failed for '{Handlers[i].Prefix}': {e}"); }
+            catch (Exception e) { Plugin.Log?.LogError($"[LineParsing] Clear failed for '{Handlers[i].Prefix}': {e}"); }
         }
     }
 }
@@ -122,7 +122,7 @@ public class ParseLinePatch
     {
         if (AccessTools.Method(typeof(LoadLevel), "ParseLine") == null)
         {
-            Plugin.Log?.LogError("[Glue] LoadLevel.ParseLine not found - glue tags in level files are ignored.");
+            Plugin.Log?.LogError("[LineParsing] LoadLevel.ParseLine not found - glue tags in level files are ignored.");
             return false;
         }
 
@@ -132,9 +132,9 @@ public class ParseLinePatch
         _rotationField = AccessTools.Field(typeof(LoadLevel), "transformRotation");
         _transformMethod = AccessTools.Method(typeof(LoadLevel), "Transform");
         if (_blockStackField == null)
-            Plugin.Log?.LogWarning("[Glue] LoadLevel.blockStack not found - inline glue tags cannot be placed.");
+            Plugin.Log?.LogWarning("[LineParsing] LoadLevel.blockStack not found - inline glue tags cannot be placed.");
         if (_randomizeField == null || _flipHField == null || _rotationField == null || _transformMethod == null)
-            Plugin.Log?.LogWarning("[Glue] LoadLevel randomize transform not found - glue is not transformed in Randomize mode.");
+            Plugin.Log?.LogWarning("[LineParsing] LoadLevel randomize transform not found - glue is not transformed in Randomize mode.");
         return true;
     }
 
@@ -164,7 +164,7 @@ public class ParseLinePatch
     {
         if (_usefulModNoted) return;
         _usefulModNoted = true;
-        Plugin.Log?.LogInfo("[Glue] Vanilla build: ignoring UsefulMod-only level tags (vertical flip bit, extra floor types).");
+        Plugin.Log?.LogInfo("[LineParsing] Vanilla build: ignoring UsefulMod-only level tags.");
     }
 
     internal static void ResetForLoad()
@@ -256,7 +256,7 @@ public class ParseLinePatch
         catch (Exception e)
         {
             _pendingTags.Clear();
-            Plugin.Log?.LogError($"[Glue] ParseLine prefix failed: {e}");
+            Plugin.Log?.LogError($"[LineParsing] ParseLine prefix failed: {e}");
         }
 
         return true;
@@ -318,7 +318,7 @@ public class ParseLinePatch
         }
         catch (Exception e)
         {
-            Plugin.Log?.LogError($"[Glue] ParseLine glue apply failed: {e}");
+            Plugin.Log?.LogError($"[LineParsing] ParseLine glue apply failed: {e}");
         }
     }
 
@@ -328,7 +328,7 @@ public class ParseLinePatch
         if (handler == null || block == null) return;
 
         try { handler.ApplyToBlock(block, TransformedTag(handler, tag)); }
-        catch (Exception e) { Plugin.Log?.LogError($"[Glue] '{handler.Prefix}' block apply failed: {e}"); }
+        catch (Exception e) { Plugin.Log?.LogError($"[LineParsing] '{handler.Prefix}' block apply failed: {e}"); }
     }
 
     internal static void ApplyToTile(Level level, int x, int y, string tag)
@@ -337,7 +337,7 @@ public class ParseLinePatch
         if (handler == null || level == null) return;
 
         try { handler.ApplyToTile(level, x, y, TransformedTag(handler, tag)); }
-        catch (Exception e) { Plugin.Log?.LogError($"[Glue] '{handler.Prefix}' tile apply failed: {e}"); }
+        catch (Exception e) { Plugin.Log?.LogError($"[LineParsing] '{handler.Prefix}' tile apply failed: {e}"); }
     }
 
     internal static Block FindBlockById(int debugId)
@@ -374,7 +374,7 @@ public class ParseLinePatch
         }
         if (outer == null)
         {
-            Plugin.Log?.LogWarning($"[Glue] No outer level found - {pending.Count} top-level tag line(s) ignored.");
+            Plugin.Log?.LogWarning($"[LineParsing] No outer level found - {pending.Count} top-level tag line(s) ignored.");
             return;
         }
 
@@ -453,7 +453,7 @@ public class ProcessRefLinePatch
     {
         if (AccessTools.Method(typeof(LoadLevel), "ProcessRefLine") == null)
         {
-            Plugin.Log?.LogError("[Glue] LoadLevel.ProcessRefLine not found - glue on references is ignored.");
+            Plugin.Log?.LogError("[LineParsing] LoadLevel.ProcessRefLine not found - glue on references is ignored.");
             return false;
         }
         return true;
@@ -486,11 +486,11 @@ public class ProcessRefLinePatch
                 foreach (string tag in tags) ParseLinePatch.ApplyToBlock(reference, tag);
             }
             else
-                Plugin.Log?.LogWarning("[Glue] Could not find the reference block for a glued Ref line.");
+                Plugin.Log?.LogWarning("[LineParsing] Could not find the reference block for a glued Ref line.");
         }
         catch (Exception e)
         {
-            Plugin.Log?.LogError($"[Glue] Ref glue apply failed: {e}");
+            Plugin.Log?.LogError($"[LineParsing] Ref glue apply failed: {e}");
         }
     }
 }

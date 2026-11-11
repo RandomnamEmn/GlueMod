@@ -23,6 +23,8 @@ public abstract class GateTile<T> where T : GateTile<T>
 public sealed class GateButton : GateTile<GateButton>
 {
     public bool Partial;
+    public bool Toggle;
+    public bool Latched;
     public bool Pressed;
     public bool? AnnouncedPressed;
 
@@ -31,6 +33,7 @@ public sealed class GateButton : GateTile<GateButton>
         LinkId = source.LinkId;
         Inverse = source.Inverse;
         Partial = source.Partial;
+        Toggle = source.Toggle;
     }
 }
 
@@ -69,7 +72,7 @@ public static class GateDataPatch
 
         public void Add(GateButton button)
         {
-            bool satisfied = button.Pressed != button.Inverse;
+            bool satisfied = (button.Toggle ? button.Latched : button.Pressed) != button.Inverse;
             if (button.Partial)
             {
                 AnyPartialSatisfied |= satisfied;
@@ -223,6 +226,7 @@ public static class GateDataPatch
     {
         if (flags.IndexOf('I') >= 0) button.Inverse = true;
         if (flags.IndexOf('P') >= 0) button.Partial = true;
+        if (flags.IndexOf('T') >= 0) button.Toggle = true;
         if (flags.IndexOf('C') >= 0) button.Connected = true;
     }
 
@@ -239,6 +243,7 @@ public static class GateDataPatch
 
         button.Inverse = false;
         button.Partial = false;
+        button.Toggle = false;
     }
 
     private static void Normalize(GateBox box)
@@ -280,7 +285,7 @@ public static class GateDataPatch
         if (box == null || box.Level == null) return;
 
         (Level, int, int) key = (box.Level, box.X, box.Y);
-        
+
         Boxes[key] = box;
         _dirty = true;
     }
@@ -326,7 +331,16 @@ public static class GateDataPatch
             button.AnnouncedPressed = pressed;
             if (!changed) continue;
 
-            try { ButtonToggled?.Invoke(button, pressed); }
+            bool announced = pressed;
+            if (button.Toggle)
+            {
+                if (pressed == GateAudio.Undoing) continue;
+
+                button.Latched = !button.Latched;
+                announced = button.Latched;
+            }
+
+            try { ButtonToggled?.Invoke(button, announced); }
             catch (Exception e) { Plugin.Log?.LogError($"[Gate] button listener failed: {e}"); }
         }
     }
@@ -549,6 +563,17 @@ public static class GateDataPatch
             if (block != null && block.OuterLevel != null) return block.OuterLevel;
         }
         return null;
+    }
+
+    internal static void ResetLatches()
+    {
+        foreach (GateButton button in Buttons.Values)
+        {
+            if (button == null) continue;
+
+            button.Latched = false;
+            button.AnnouncedPressed = null;
+        }
     }
 
     public static void Clear()

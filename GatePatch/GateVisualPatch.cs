@@ -27,7 +27,9 @@ internal static class GateTileIndex
         public int LinkId;
         public Color Color;
         public bool Pressed;
+        public bool Toggle;
         public int Mask;
+        public int Diagonals;
         public GateButton Root;
     }
 
@@ -36,6 +38,7 @@ internal static class GateTileIndex
     private static readonly Dictionary<Level, List<ButtonEntry>> ButtonsByLevel = new();
     private static readonly Dictionary<Level, List<GateBox>> BoxesByLevel = new();
     private static readonly Dictionary<int, Color> LinkColors = new();
+    private static readonly HashSet<(GateButton root, int x, int y)> Occupied = new();
     private static int _frame = -1;
 
     public static List<ButtonEntry> ButtonsFor(Level level)
@@ -93,9 +96,22 @@ internal static class GateTileIndex
             GateLists.Get(BoxesByLevel, box.Level).Add(box);
         }
 
+        Occupied.Clear();
         foreach (GateButton button in GateDataPatch.Buttons.Values)
         {
             if (button == null || button.Level == null || button.Root == null) continue;
+            Occupied.Add((button.Root, button.X, button.Y));
+        }
+
+        foreach (GateButton button in GateDataPatch.Buttons.Values)
+        {
+            if (button == null || button.Level == null || button.Root == null) continue;
+
+            int diagonals = 0;
+            if (Occupied.Contains((button.Root, button.X + 1, button.Y + 1))) diagonals |= GateTex.DiagPosXPosY;
+            if (Occupied.Contains((button.Root, button.X - 1, button.Y + 1))) diagonals |= GateTex.DiagNegXPosY;
+            if (Occupied.Contains((button.Root, button.X + 1, button.Y - 1))) diagonals |= GateTex.DiagPosXNegY;
+            if (Occupied.Contains((button.Root, button.X - 1, button.Y - 1))) diagonals |= GateTex.DiagNegXNegY;
 
             Color color = LinkColors.TryGetValue(button.LinkId, out Color linked) ? linked : DanglingButton;
             GateLists.Get(ButtonsByLevel, button.Level).Add(
@@ -105,8 +121,10 @@ internal static class GateTileIndex
                     Y = button.Y,
                     LinkId = button.LinkId,
                     Color = color,
-                    Pressed = button.Pressed,
+                    Pressed = button.Toggle ? button.Root.Latched : button.Pressed,
+                    Toggle = button.Toggle,
                     Mask = button.Mask,
+                    Diagonals = diagonals,
                     Root = button.Root
                 });
         }
@@ -166,26 +184,34 @@ internal static class GateTex
     public const int Left = 4;
     public const int Right = 8;
 
-    public const double BoxCorner = 15.0 / 32.0;
-    public const double BoxRadius = 18.0 / 32.0;
+    public const int UpRight = 16;
+    public const int UpLeft = 32;
+    public const int DownRight = 64;
+    public const int DownLeft = 128;
+
+    public const int DiagPosXPosY = 16;
+    public const int DiagNegXPosY = 32;
+    public const int DiagPosXNegY = 64;
+    public const int DiagNegXNegY = 128;
+
     public const double DiscRadius = 13.5 / 32.0;
     public const double RingOuter = 15.0 / 32.0;
     public const double RingInner = 9.0 / 32.0;
+    public const double DotRadius = 5.0 / 32.0;
 
     private const int CurveSize = 1024;
     private const int StripWidth = 4;
     private const int StripHeight = 64;
+    private const int EdgeDepth = 4;
 
-    private static Texture2D _corner;
     private static Texture2D _disc;
     private static Texture2D _ring;
+    private static Texture2D _innerDisc;
+    private static Texture2D _innerRing;
     private static Texture2D _strip;
+    private static Texture2D _edgeV;
+    private static Texture2D _edgeH;
     private static bool _preloaded;
-
-    public static Texture2D Corner
-    {
-        get { if (_corner == null) _corner = TexBuild.Build("GateCorner", CurveSize, CurveSize, true, CornerAlpha); return _corner; }
-    }
 
     public static Texture2D Disc
     {
@@ -197,9 +223,29 @@ internal static class GateTex
         get { if (_ring == null) _ring = TexBuild.Build("GateRing", CurveSize, CurveSize, true, RingAlpha); return _ring; }
     }
 
+    public static Texture2D InnerDisc
+    {
+        get { if (_innerDisc == null) _innerDisc = TexBuild.Build("GateInnerDisc", CurveSize, CurveSize, true, InnerDiscAlpha); return _innerDisc; }
+    }
+
+    public static Texture2D InnerRing
+    {
+        get { if (_innerRing == null) _innerRing = TexBuild.Build("GateInnerRing", CurveSize, CurveSize, true, InnerRingAlpha); return _innerRing; }
+    }
+
     public static Texture2D Strip
     {
         get { if (_strip == null) _strip = TexBuild.Build("GateStrip", StripWidth, StripHeight, false, StripAlpha); return _strip; }
+    }
+
+    public static Texture2D EdgeV
+    {
+        get { if (_edgeV == null) _edgeV = TexBuild.Build("GateEdgeV", CurveSize, EdgeDepth, true, EdgeVAlpha); return _edgeV; }
+    }
+
+    public static Texture2D EdgeH
+    {
+        get { if (_edgeH == null) _edgeH = TexBuild.Build("GateEdgeH", EdgeDepth, CurveSize, true, EdgeHAlpha); return _edgeH; }
     }
 
     public static void Preload()
@@ -207,9 +253,12 @@ internal static class GateTex
         if (_preloaded) return;
         _preloaded = true;
 
-        _ = Corner;
         _ = Disc;
         _ = Ring;
+        _ = InnerDisc;
+        _ = InnerRing;
+        _ = EdgeV;
+        _ = EdgeH;
         _ = Strip;
         TexBuild.ReleaseScratch();
     }
@@ -218,21 +267,6 @@ internal static class GateTex
     {
         double value = 0.5 - signedDistance;
         return (float)(value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value));
-    }
-
-    private static float CornerAlpha(double px, double py)
-    {
-        double center = CurveSize * BoxCorner;
-        double radius = CurveSize * BoxRadius;
-
-        if (px > center && py > center)
-        {
-            double dx = px - center;
-            double dy = py - center;
-            return Coverage(Math.Sqrt(dx * dx + dy * dy) - radius);
-        }
-
-        return Coverage(Math.Max(px, py) - (center + radius));
     }
 
     private static float DiscAlpha(double px, double py)
@@ -248,6 +282,33 @@ internal static class GateTex
         return Coverage(distance - CurveSize) * (1f - Coverage(distance - inner));
     }
 
+    private static float InnerDiscAlpha(double px, double py)
+    {
+        double dx = CurveSize - px;
+        double dy = CurveSize - py;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+        return Coverage(CurveSize - distance);
+    }
+
+    private static float InnerRingAlpha(double px, double py)
+    {
+        double dx = CurveSize - px;
+        double dy = CurveSize - py;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+        double inner = CurveSize * ((1.0 - RingOuter) / (1.0 - RingInner));
+        return Coverage(distance - CurveSize) * (1f - Coverage(distance - inner));
+    }
+
+    private static float EdgeProfile(double distance)
+    {
+        double inner = CurveSize * (RingInner / RingOuter);
+        return Coverage(distance - CurveSize) * (1f - Coverage(distance - inner));
+    }
+
+    private static float EdgeVAlpha(double px, double py) => EdgeProfile(px);
+
+    private static float EdgeHAlpha(double px, double py) => EdgeProfile(py);
+
     private static float StripAlpha(double px, double py)
     {
         double edge = Math.Abs(py / StripHeight - 0.5) * 2.0;
@@ -261,6 +322,8 @@ internal static class GateShapes
     private const float PressedShade = 0.55f;
     private const double MinBoxSide = 4.0;
     private const double MinMarkerSide = 5.0;
+    private const double MinDotRadius = 1.5;
+    private const float DotLitMix = 0.65f;
 
     public static void Line(double x0, double y0, double x1, double y1, double thickness, Color color, ClipBox clip)
     {
@@ -297,22 +360,14 @@ internal static class GateShapes
         if (Math.Min(w, h) < MinBoxSide) return;
 
         color.a = alpha;
-        Texture2D curve = GateTex.Corner;
 
         for (int i = 0; i < 4; i++)
         {
-            Quad quad = new Quad(cx, cy, w / 2.0, h / 2.0, i, mask, clip);
-            if (quad.XLinked || quad.YLinked)
-            {
-                quad.Fill(0.0, 1.0, 0.0, 1.0, color);
-                continue;
-            }
-
-            quad.Curve(0.0, 1.0, 0.0, 1.0, curve, color);
+            new Quad(cx, cy, w / 2.0, h / 2.0, i, mask, clip).Fill(0.0, 1.0, 0.0, 1.0, color);
         }
     }
 
-    public static void ButtonMarker(double cx, double cy, double w, double h, int mask, Color color, bool pressed, ClipBox clip)
+    public static void ButtonMarker(double cx, double cy, double w, double h, int mask, Color color, bool pressed, bool toggle, ClipBox clip)
     {
         if (Math.Min(w, h) * 0.5 < MinMarkerSide) return;
 
@@ -320,11 +375,15 @@ internal static class GateShapes
             ? new Color(color.r * PressedShade, color.g * PressedShade, color.b * PressedShade, 0.95f)
             : new Color(color.r, color.g, color.b, 0.8f);
 
+        Color dotTint = pressed ? Color.Lerp(tint, Color.white, DotLitMix) : tint;
+        bool dot = toggle && Math.Min(w, h) * 0.5 * GateTex.DotRadius >= MinDotRadius;
+
         for (int i = 0; i < 4; i++)
         {
             Quad quad = new Quad(cx, cy, w / 2.0, h / 2.0, i, mask, clip);
             if (pressed) DrawDisc(quad, tint);
             else DrawRing(quad, tint);
+            if (dot) quad.Curve(0.0, GateTex.DotRadius, 0.0, GateTex.DotRadius, GateTex.Disc, dotTint);
         }
     }
 
@@ -332,7 +391,19 @@ internal static class GateShapes
     {
         double radius = GateTex.DiscRadius;
 
-        if (quad.XLinked && quad.YLinked) quad.Fill(0.0, 1.0, 0.0, 1.0, tint);
+        if (quad.XLinked && quad.YLinked)
+        {
+            if (quad.DiagLinked)
+            {
+                quad.Fill(0.0, 1.0, 0.0, 1.0, tint);
+            }
+            else
+            {
+                quad.Fill(0.0, 1.0, 0.0, radius, tint);
+                quad.Fill(0.0, radius, radius, 1.0, tint);
+                quad.Curve(radius, 1.0, radius, 1.0, GateTex.InnerDisc, tint);
+            }
+        }
         else if (quad.XLinked) quad.Fill(0.0, 1.0, 0.0, radius, tint);
         else if (quad.YLinked) quad.Fill(0.0, radius, 0.0, 1.0, tint);
         else quad.Curve(0.0, radius, 0.0, radius, GateTex.Disc, tint);
@@ -343,10 +414,14 @@ internal static class GateShapes
         double outer = GateTex.RingOuter;
         double inner = GateTex.RingInner;
 
-        if (quad.XLinked && quad.YLinked) return;
+        if (quad.XLinked && quad.YLinked)
+        {
+            if (!quad.DiagLinked) quad.Curve(inner, 1.0, inner, 1.0, GateTex.InnerRing, tint);
+            return;
+        }
 
-        if (quad.XLinked) quad.Fill(0.0, 1.0, inner, outer, tint);
-        else if (quad.YLinked) quad.Fill(inner, outer, 0.0, 1.0, tint);
+        if (quad.XLinked) quad.Curve(0.0, 1.0, 0.0, outer, GateTex.EdgeH, tint);
+        else if (quad.YLinked) quad.Curve(0.0, outer, 0.0, 1.0, GateTex.EdgeV, tint);
         else quad.Curve(0.0, outer, 0.0, outer, GateTex.Ring, tint);
     }
 
@@ -402,6 +477,7 @@ internal static class GateShapes
 
         public readonly bool XLinked;
         public readonly bool YLinked;
+        public readonly bool DiagLinked;
 
         public Quad(double ox, double oy, double hw, double hh, int index, int mask, ClipBox clip)
         {
@@ -418,6 +494,7 @@ internal static class GateShapes
 
             XLinked = (mask & (right ? GateTex.Right : GateTex.Left)) != 0;
             YLinked = (mask & (up ? GateTex.Up : GateTex.Down)) != 0;
+            DiagLinked = (mask & (right ? (up ? GateTex.UpRight : GateTex.DownRight) : (up ? GateTex.UpLeft : GateTex.DownLeft))) != 0;
         }
 
         public void Fill(double u0, double u1, double v0, double v1, Color tint)
@@ -549,7 +626,18 @@ public class GateDrawTicketPatch
             if ((logical & down) != 0) mask |= GateTex.Down;
             if ((logical & left) != 0) mask |= GateTex.Left;
             if ((logical & right) != 0) mask |= GateTex.Right;
+
+            if ((logical & LogicalDiagonal(!_flipH, !_flipV)) != 0) mask |= GateTex.UpRight;
+            if ((logical & LogicalDiagonal(_flipH, !_flipV)) != 0) mask |= GateTex.UpLeft;
+            if ((logical & LogicalDiagonal(!_flipH, _flipV)) != 0) mask |= GateTex.DownRight;
+            if ((logical & LogicalDiagonal(_flipH, _flipV)) != 0) mask |= GateTex.DownLeft;
             return mask;
+        }
+
+        private static int LogicalDiagonal(bool posX, bool posY)
+        {
+            if (posX) return posY ? GateTex.DiagPosXPosY : GateTex.DiagPosXNegY;
+            return posY ? GateTex.DiagNegXPosY : GateTex.DiagNegXNegY;
         }
 
         public bool Contains(int x, int y)
@@ -626,7 +714,7 @@ public class GateDrawTicketPatch
             if (!cells.Contains(entry.X, entry.Y)) continue;
 
             cells.Locate(entry.X, entry.Y, out double cx, out double cy, out int w, out int h);
-            GateShapes.ButtonMarker(cx, cy, w, h, cells.ScreenMask(entry.Mask), entry.Color, entry.Pressed, clip);
+            GateShapes.ButtonMarker(cx, cy, w, h, cells.ScreenMask((entry.Mask & 15) | entry.Diagonals), entry.Color, entry.Pressed, entry.Toggle, clip);
         }
     }
 

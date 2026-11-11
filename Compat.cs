@@ -258,13 +258,13 @@ public static class Compat
         foreach (var (label, type, name) in Known)
         {
             bool present = Has(type, name);
-            log($"[Glue] {label} ({type.Name}.{name}): {(present ? "present" : "function not found")}");
+            log($"[Compat] {label} ({type.Name}.{name}): {(present ? "present" : "function not found")}");
         }
 
         foreach (var (label, type, name) in KnownMethods)
         {
             bool present = MethodExists(type, name);
-            log($"[Glue] {label} ({type.Name}.{name}): {(present ? "present" : "function not found")}");
+            log($"[Compat] {label} ({type.Name}.{name}): {(present ? "present" : "function not found")}");
         }
     }
 }

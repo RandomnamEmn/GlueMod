@@ -34,6 +34,8 @@ public static class ConveyorMovementPatch
     private static int _conveyedTurn = -1;
     private static readonly Queue<PendingPulse> PendingPulses = new Queue<PendingPulse>();
     private static readonly HashSet<Block> ConveyedThisTurn = new HashSet<Block>();
+    private static readonly HashSet<Block> MovedInChain = new HashSet<Block>();
+    private static bool _chaining;
 
     private static Action BindReset()
     {
@@ -64,6 +66,7 @@ public static class ConveyorMovementPatch
     private static void ClearConveyed()
     {
         ConveyedThisTurn.Clear();
+        MovedInChain.Clear();
         _conveyedTurn = -1;
     }
 
@@ -103,9 +106,134 @@ public static class ConveyorMovementPatch
             World.AnyBlockMoving = true;
     }
 
+    private static bool ChainEnabled => Plugin.DisablePlayerOrderDelay != null && Plugin.DisablePlayerOrderDelay.Value;
+
+    private sealed class VisualState
+    {
+        public Dictionary<Level, List<Phantom>> Phantoms = new Dictionary<Level, List<Phantom>>();
+        public Dictionary<Block, Block[]> Entered = new Dictionary<Block, Block[]>();
+    }
+    private static VisualState SaveVisuals()
+    {
+        var state = new VisualState();
+        foreach (Level level in World.levels)
+            state.Phantoms[level] = new List<Phantom>(level.phantoms);
+        foreach (Block block in World.blocks)
+            if (block.justEnteredArray != null) state.Entered[block] = block.justEnteredArray;
+        return state;
+    }
+
+    private static void RestoreVisuals(VisualState state)
+    {
+        foreach (KeyValuePair<Level, List<Phantom>> pair in state.Phantoms)
+            pair.Key.phantoms.InsertRange(0, pair.Value);
+
+        var movedNow = new HashSet<Block>();
+        foreach (Movement.Move move in Movement.moves)
+            if (move.block != null) movedNow.Add(move.block);
+
+        foreach (KeyValuePair<Block, Block[]> pair in state.Entered)
+            if (pair.Key.justEnteredArray == null && !movedNow.Contains(pair.Key))
+                pair.Key.justEnteredArray = pair.Value;
+    }
+
+    public static void BeginChainStep()
+    {
+        if (ChainEnabled && !_chaining && !World.AnyBlockMoving) MovedInChain.Clear();
+    }
+
+    public static void RecordTurnMoves()
+    {
+        if (!ChainEnabled) return;
+        foreach (Movement.Move move in Movement.moves)
+        {
+            if (move.block != null) MovedInChain.Add(move.block);
+        }
+    }
+
+    public static void ChainAfterImpulse()
+    {
+        if (!ChainEnabled || _chaining || _processingPulse || _suppressDepth > 0) return;
+
+        _chaining = true;
+        try
+        {
+            for (int guard = 0; guard < 64; guard++)
+            {
+                if (World.Transitioning || World.Winning) break;
+                if (!ChainPulses()) break;
+                if (!World.multiPlayerQueued || !NextPlayerIsFree()) break;
+
+                int index = World.multiPlayerQueueIndex;
+                VisualState saved = SaveVisuals();
+                World.DoNextMultiPlayerImpulse();
+                RestoreVisuals(saved);
+                if (World.multiPlayerQueued && World.multiPlayerQueueIndex == index) break;
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.Log?.LogWarning("[Conveyor] chained step failed: " + e.Message);
+        }
+        finally
+        {
+            _chaining = false;
+        }
+    }
+
+    private static bool ChainPulses()
+    {
+        while (PendingPulses.Count > 0)
+        {
+            PendingPulse pending = PendingPulses.Peek();
+
+            if (pending.MoveCount != _conveyedTurn)
+            {
+                ConveyedThisTurn.Clear();
+                _conveyedTurn = pending.MoveCount;
+            }
+
+            foreach (Rider rider in CollectRiders(pending))
+            {
+                if (MovedInChain.Contains(rider.Block)) return false;
+            }
+
+            PendingPulses.Dequeue();
+            if (RunPending(pending)) World.AnyBlockMoving = true;
+            if (World.Transitioning) return false;
+        }
+        return true;
+    }
+
+    private static bool NextPlayerIsFree()
+    {
+        int dx = World.multiPlayerDX;
+        int dy = World.multiPlayerDY;
+        if (dx == 0 && dy == 0) return true;
+
+        Block next = null;
+        int i = 0;
+        foreach (Block player in World.FindPlayerBlocks())
+        {
+            if (i++ == World.multiPlayerQueueIndex)
+            {
+                next = player;
+                break;
+            }
+        }
+        if (next == null || next.OuterLevel == null || MovedInChain.Contains(next)) return false;
+
+        int x = next.xpos + dx;
+        int y = next.ypos + dy;
+        if (!next.OuterLevel.InBounds(x, y)) return false;
+
+        Block target = next.OuterLevel.blocks[x, y];
+        return target == null || ReferenceEquals(target, World.dummyBlock);
+    }
+
     public static void FlushPendingPulses()
     {
-        if (PendingPulses.Count == 0 || _processingPulse || _suppressDepth > 0 || World.Transitioning) return;
+        if (PendingPulses.Count == 0 || _processingPulse || _chaining || _suppressDepth > 0 || World.Transitioning) return;
 
         bool prevSkip = Movement.SkipSounds;
         Movement.SkipSounds = true;
@@ -180,7 +308,22 @@ public static class ConveyorMovementPatch
             UndoManager.CurrentTurn.ToCameraFlipH = Draw.FlipH;
             Modded.SyncCameraFlipV(UndoManager.CurrentTurn);
 
-            if (!Slide(rider.Block, rider.Dx, rider.Dy)) continue;
+            var removed = new List<(Level, Phantom)>();
+            foreach (Level level in World.levels)
+            {
+                for (int i = level.phantoms.Count - 1; i >= 0; i--)
+                {
+                    if (level.phantoms[i].block != rider.Block) continue;
+                    removed.Add((level, level.phantoms[i]));
+                    level.phantoms.RemoveAt(i);
+                }
+            }
+
+            if (!Slide(rider.Block, rider.Dx, rider.Dy))
+            {
+                foreach ((Level level, Phantom phantom) in removed) level.phantoms.Add(phantom);
+                continue;
+            }
 
             foreach (Movement.Move move in Movement.moves)
             {
@@ -350,6 +493,31 @@ public static class ConveyorAfterAnimationPatch
     public static MethodBase TargetMethod() => AccessTools.Method(typeof(World), "Update");
 
     public static void Prefix() => ConveyorMovementPatch.ProcessPendingPulse();
+}
+
+[HarmonyPatch]
+public static class ConveyorChainPatch
+{
+    public static bool Prepare() => AccessTools.Method(typeof(World), "DoNextMultiPlayerImpulse", Type.EmptyTypes) != null;
+
+    public static MethodBase TargetMethod() => AccessTools.Method(typeof(World), "DoNextMultiPlayerImpulse", Type.EmptyTypes);
+
+    [HarmonyPriority(Priority.First)]
+    public static void Prefix() => ConveyorMovementPatch.BeginChainStep();
+
+    [HarmonyPriority(Priority.Last)]
+    public static void Postfix() => ConveyorMovementPatch.ChainAfterImpulse();
+}
+
+[HarmonyPatch]
+public static class ConveyorTurnRecordPatch
+{
+    public static bool Prepare() => AccessTools.Method(typeof(UndoManager), "TurnCompleted", Type.EmptyTypes) != null;
+
+    public static MethodBase TargetMethod() => AccessTools.Method(typeof(UndoManager), "TurnCompleted", Type.EmptyTypes);
+
+    [HarmonyPriority(Priority.First)]
+    public static void Prefix() => ConveyorMovementPatch.RecordTurnMoves();
 }
 
 [HarmonyPatch]

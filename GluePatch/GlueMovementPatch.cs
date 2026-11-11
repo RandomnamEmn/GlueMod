@@ -42,6 +42,8 @@ public class GlueMovementPatch
         public List<Block> Group;
         public Snapshot Snap;
         public bool CrossLevel;
+        public ForcedOrder Transfer;
+        public Snapshot TransferSnap;
     }
 
     private struct GroupEntry
@@ -78,31 +80,11 @@ public class GlueMovementPatch
 
     private static bool _retrying;
 
+    private static readonly HashSet<Block> _transferTried = new HashSet<Block>();
+
     private static readonly FieldInfo InterloperField = AccessTools.Field(typeof(Movement), "Interloper");
     private static readonly FieldInfo LocalAttemptOrderField = Compat.Field(typeof(Level), "localAttemptOrder");
     private static readonly MethodInfo AttemptToSlideMethod = AccessTools.Method(typeof(Movement), "AttemptToSlide");
-
-    private static bool DebugOn
-    {
-        get { return Plugin.DebugLogging != null && Plugin.DebugLogging.Value; }
-    }
-
-    private static void DebugLog(string message)
-    {
-        if (DebugOn) Plugin.Log?.LogInfo("[Glue] " + message);
-    }
-
-    private static string Describe(Block b)
-    {
-        if (b == null) return "null";
-        string kind = b.SubLevel == null ? "wall" : b.SubLevel.FilledWithWalls ? "box" : "ref";
-        return "#" + b.DebugID + " " + kind + (b.IsPlayer ? " player" : "") + " L" + World.levels.IndexOf(b.OuterLevel) + "(" + b.xpos + "," + b.ypos + ")";
-    }
-
-    private static bool CrossEnabled
-    {
-        get { return Plugin.CrossReferenceGlue == null || Plugin.CrossReferenceGlue.Value; }
-    }
 
     public static bool Prepare()
     {
@@ -196,8 +178,21 @@ public class GlueMovementPatch
 
         if (_snapped.Contains(block)) return true;
 
+        ForcedOrder transfer = null;
+        Snapshot transferSnap = null;
+        if (LocalAttemptOrderField != null && !_transferTried.Contains(block) &&
+            NeedsTransferFirst(block, dx, dy, out Level transferLevel))
+        {
+            transferSnap = TakeSnapshot(_claims.Count);
+            transfer = ForceEnter(transferLevel);
+        }
+
         List<GroupEntry> entries = BuildGroup(block, dx, dy, _snapped);
-        if (entries.Count < 2) return true;
+        if (entries.Count < 2)
+        {
+            AttachTransfer(ref state, transfer, transferSnap);
+            return true;
+        }
 
         var group = new List<Block>(entries.Count);
         int claimMark = _claims.Count;
@@ -207,24 +202,98 @@ public class GlueMovementPatch
             _claims.Add(new Claim { Block = entry.Block, Dx = entry.Dx, Dy = entry.Dy, Leader = entry.Block == block });
         }
 
-        if (DebugOn)
-        {
-            DebugLog("group of " + entries.Count + " (leader " + Describe(block) + " dir " + dx + "," + dy + "): " +
-                     string.Join("; ", entries.Select(e => Describe(e.Block) + " dir " + e.Dx + "," + e.Dy)));
-        }
-
         if (state == null) state = new SlideState();
         state.Group = group;
         state.Snap = TakeSnapshot(claimMark);
         state.CrossLevel = HasCrossLevelMember(group, block.OuterLevel);
+        AttachTransfer(ref state, transfer, transferSnap);
 
         return true;
+    }
+
+    private static void AttachTransfer(ref SlideState state, ForcedOrder transfer, Snapshot snap)
+    {
+        if (transfer == null) return;
+        if (state == null) state = new SlideState();
+        state.Transfer = transfer;
+        state.TransferSnap = snap;
+    }
+
+    private static bool NeedsTransferFirst(Block block, int dx, int dy, out Level targetLevel)
+    {
+        targetLevel = null;
+        Level level = block.OuterLevel;
+        if (level == null) return false;
+
+        int tx = block.xpos + dx;
+        int ty = block.ypos + dy;
+        Modded.WrapTargetPos(level, ref tx, ref ty);
+        if (level.InBounds(tx, ty)) return false;
+
+        int cdx = dx;
+        int cdy = dy;
+        Level current = level;
+        for (int hop = 0; hop < MaxHops; hop++)
+        {
+            Block exit = ExitOf(current);
+            if (exit == null) return false;
+
+            if (exit.FlipH) cdx = -cdx;
+            if (Modded.FlipV(exit)) cdy = -cdy;
+
+            Level parent = exit.OuterLevel;
+            int px = exit.xpos + cdx;
+            int py = exit.ypos + cdy;
+            Modded.WrapTargetPos(parent, ref px, ref py);
+            if (parent.InBounds(px, py))
+            {
+                Block beyond = parent.blocks[px, py];
+                if (beyond == null || beyond.SubLevel == null || beyond.SubLevel.FilledWithWalls) return false;
+
+                bool glued = (GlueDataPatch.GetGlue(parent, exit.xpos, exit.ypos) & FromVector(cdx, cdy)) != 0 ||
+                             (GlueDataPatch.GetGlue(parent, px, py) & FromVector(-cdx, -cdy)) != 0;
+                if (!glued) return false;
+
+                targetLevel = parent;
+                return true;
+            }
+
+            current = parent;
+        }
+        return false;
+    }
+
+    private static bool SlideWithoutTransfer(Block block, int dx, int dy)
+    {
+        bool added = _transferTried.Add(block);
+        bool previous = _retrying;
+        _retrying = true;
+        try
+        {
+            return SlideNatively(block, dx, dy);
+        }
+        finally
+        {
+            _retrying = previous;
+            if (added) _transferTried.Remove(block);
+        }
     }
 
     private static void PostfixCore(Block block, int dx, int dy, ref bool result, SlideState state)
     {
         try
         {
+            if (state.Transfer != null)
+            {
+                Unforce(state.Transfer);
+                if (!result)
+                {
+                    Restore(state.TransferSnap);
+                    result = SlideWithoutTransfer(block, dx, dy);
+                    return;
+                }
+            }
+
             if (state.Group == null) return;
             Snapshot snap = state.Snap;
 
@@ -237,7 +306,6 @@ public class GlueMovementPatch
             Block solid = FindSolidMember(state.Group, block);
             if (solid != null && InnerPushAllowed(solid.OuterLevel))
             {
-                DebugLog("solid member " + Describe(solid) + " -> inner push instead of moving the group");
                 Claim solidClaim = FindClaim(solid);
                 int solidDx = solidClaim != null ? solidClaim.Dx : dx;
                 int solidDy = solidClaim != null ? solidClaim.Dy : dy;
@@ -254,25 +322,21 @@ public class GlueMovementPatch
             }
 
             HashSet<Block> carried = state.CrossLevel ? FindCarried(state.Group, snap.MoveCount) : new HashSet<Block>();
-            if (carried.Count > 0) DebugLog("a reference moved, so " + carried.Count + " member(s) inside it ride along and the transfer is ignored");
 
             if (!TryMoveRemainingMembers(state.Group, carried))
             {
-                DebugLog("a member could not move -> glue snapped off, leader " + Describe(block) + " moves alone");
                 result = RetryWithSnapped(block, dx, dy, snap, state.Group);
                 return;
             }
 
             if (state.CrossLevel && ContainerMoved(state.Group, snap.MoveCount, carried))
             {
-                DebugLog("a reference around a member moved too -> glue snapped off");
                 result = RetryWithSnapped(block, dx, dy, snap, state.Group);
                 return;
             }
 
             Conflict conflict = FindConflict(state.Group);
             if (conflict == null) return;
-            DebugLog("same-tile conflict: " + Describe(conflict.Winner) + " beats " + Describe(conflict.Loser));
 
             if (conflict.Loser == block)
             {
@@ -416,7 +480,7 @@ public class GlueMovementPatch
         object interloperBefore = InterloperField?.GetValue(null);
 
         ForcedOrder forced = null;
-        if (CrossEnabled && NeedsEnterFirst(member, dx, dy, groupSet, out Level target))
+        if (NeedsEnterFirst(member, dx, dy, groupSet, out Level target))
             forced = ForceEnter(target);
 
         try
@@ -877,10 +941,9 @@ public class GlueMovementPatch
 
     private static List<GroupEntry> BuildGroup(Block leader, int dx, int dy, HashSet<Block> skip)
     {
-        bool cross = CrossEnabled;
-        List<GroupEntry> group = Traverse(leader, dx, dy, skip, cross);
+        List<GroupEntry> group = Traverse(leader, dx, dy, skip, true);
 
-        if (cross && group.Count > 1 &&
+        if (group.Count > 1 &&
             HasCrossLevelMember(group.Select(e => e.Block), leader.OuterLevel) &&
             ContainerConflict(group))
         {
