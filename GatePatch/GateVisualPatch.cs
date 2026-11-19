@@ -745,6 +745,9 @@ public class GateDrawTicketPatch
 [HarmonyPatch]
 public class GateButtonLayerPatch
 {
+    private static DrawBridge.Geom _geom;
+    private static Block _pending;
+
     public static bool Prepare()
     {
         if (!DrawBridge.Init()) return false;
@@ -757,21 +760,34 @@ public class GateButtonLayerPatch
 
     public static void Postfix(object __0)
     {
+        _pending = null;
         if (!DrawBridge.Ready) return;
 
         try
         {
-            DrawBridge.Geom geom = DrawBridge.Read(__0);
-            Block block = geom.Block;
-            if (block == null) return;
+            _geom = DrawBridge.Read(__0);
+            _pending = _geom.Block;
+        }
+        catch (Exception e)
+        {
+            DrawBridge.Error(e);
+        }
+    }
 
+    internal static void Render(Block block)
+    {
+        if (block == null || !ReferenceEquals(block, _pending) || !DrawBridge.Ready) return;
+        _pending = null;
+
+        try
+        {
             Level sub = block.SubLevel;
             if (sub == null || sub.width <= 0 || sub.height <= 0) return;
 
             List<GateTileIndex.ButtonEntry> buttons = GateTileIndex.ButtonsFor(sub);
             bool hasButtons = buttons != null && buttons.Count > 0;
             if (!hasButtons && !GateTileIndex.HasBoxes(sub)) return;
-            if (!GateDrawTicketPatch.CellMap.TryCreate(geom, sub, out GateDrawTicketPatch.CellMap cells)) return;
+            if (!GateDrawTicketPatch.CellMap.TryCreate(_geom, sub, out GateDrawTicketPatch.CellMap cells)) return;
 
             ClipBox clip = DrawBridge.CurrentClip();
             GateDrawTicketPatch.CollectButtons(sub, cells);
@@ -786,4 +802,14 @@ public class GateButtonLayerPatch
             DrawBridge.Error(e);
         }
     }
+}
+
+[HarmonyPatch]
+public class GateLayerAfterShadowPatch
+{
+    public static bool Prepare() => AccessTools.Method(typeof(Draw), "DrawBlockBorder") != null;
+
+    public static MethodBase TargetMethod() => AccessTools.Method(typeof(Draw), "DrawBlockBorder");
+
+    public static void Prefix(Block block) => GateButtonLayerPatch.Render(block);
 }

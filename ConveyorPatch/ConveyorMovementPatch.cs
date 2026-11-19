@@ -36,6 +36,8 @@ public static class ConveyorMovementPatch
     private static readonly HashSet<Block> ConveyedThisTurn = new HashSet<Block>();
     private static readonly HashSet<Block> MovedInChain = new HashSet<Block>();
     private static bool _chaining;
+    internal static bool Chaining => _chaining;
+    internal static bool MovedThisChain(Block block) => MovedInChain.Contains(block);
 
     private static Action BindReset()
     {
@@ -161,7 +163,9 @@ public static class ConveyorMovementPatch
             for (int guard = 0; guard < 64; guard++)
             {
                 if (World.Transitioning || World.Winning) break;
-                if (!ChainPulses()) break;
+                bool conveyorsDone = ChainPulses();
+                bool portalsDone = PortalMovementPatch.ChainPulses();
+                if (!conveyorsDone || !portalsDone) break;
                 if (!World.multiPlayerQueued || !NextPlayerIsFree()) break;
 
                 int index = World.multiPlayerQueueIndex;

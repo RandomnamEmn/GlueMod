@@ -132,7 +132,7 @@ public static class PortalMovementPatch
 
     public static void FlushPendingPulses()
     {
-        if (PendingTurns.Count == 0 || _suppressDepth > 0 || World.Transitioning) return;
+        if (PendingTurns.Count == 0 || _suppressDepth > 0 || World.Transitioning || ConveyorMovementPatch.Chaining) return;
 
         bool prevSkip = Movement.SkipSounds;
         Movement.SkipSounds = true;
@@ -150,6 +150,29 @@ public static class PortalMovementPatch
         }
 
         if (any) UndoManager.StopAnimations();
+    }
+
+    internal static bool ChainPulses()
+    {
+        while (PendingTurns.Count > 0)
+        {
+            if (World.Transitioning) return false;
+
+            int turn = PendingTurns.Peek();
+            if (turn != _teleportTurn)
+            {
+                TeleportedThisTurn.Clear();
+                _teleportTurn = turn;
+            }
+
+            foreach (Traveler t in Collect())
+            {
+                if (ConveyorMovementPatch.MovedThisChain(t.Block)) return false;
+            }
+
+            if (RunPending(PendingTurns.Dequeue())) World.AnyBlockMoving = true;
+        }
+        return true;
     }
 
     private static bool RunPending(int turn)
