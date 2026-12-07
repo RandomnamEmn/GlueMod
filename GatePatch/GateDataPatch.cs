@@ -22,15 +22,23 @@ public abstract class GateTile<T> where T : GateTile<T>
 
 public sealed class GateButton : GateTile<GateButton>
 {
+    public float Hue = 0.55f;
+    public float Sat = 0.85f;
+    public float Val = 1f;
     public bool Partial;
     public bool Toggle;
     public bool Latched;
     public bool Pressed;
     public bool? AnnouncedPressed;
 
+    public Color Tint => Color.HSVToRGB(Mathf.Clamp01(Hue), Mathf.Clamp01(Sat), Mathf.Clamp01(Val));
+
     public override void CopyFrom(GateButton source)
     {
         LinkId = source.LinkId;
+        Hue = source.Hue;
+        Sat = source.Sat;
+        Val = source.Val;
         Inverse = source.Inverse;
         Partial = source.Partial;
         Toggle = source.Toggle;
@@ -39,21 +47,15 @@ public sealed class GateButton : GateTile<GateButton>
 
 public sealed class GateBox : GateTile<GateBox>
 {
-    public float Hue = 0.55f;
-    public float Sat = 0.85f;
-    public float Val = 1f;
     public bool RequireAll;
     public bool Open;
     public float Openness = -1f;
 
-    public Color Tint => Color.HSVToRGB(Mathf.Clamp01(Hue), Mathf.Clamp01(Sat), Mathf.Clamp01(Val));
+    public Color Tint => GateDataPatch.TintFor(LinkId);
 
     public override void CopyFrom(GateBox source)
     {
         LinkId = source.LinkId;
-        Hue = source.Hue;
-        Sat = source.Sat;
-        Val = source.Val;
         Inverse = source.Inverse;
         RequireAll = source.RequireAll;
     }
@@ -62,6 +64,10 @@ public sealed class GateBox : GateTile<GateBox>
 public static class GateDataPatch
 {
     private const float MinValue = 0.05f;
+
+    private static readonly Color UnlinkedTint = new Color(0.72f, 0.72f, 0.78f);
+
+    private static readonly Dictionary<int, Color> LinkTints = new();
 
     private struct LinkState
     {
@@ -122,7 +128,21 @@ public static class GateDataPatch
         int id = ParseId(rest, "BU", out bool connected);
         GateButton button = new GateButton { Level = level, X = x, Y = y, LinkId = id, Connected = connected };
 
-        for (int i = 2; i < rest.Length; i++)
+        float[] hsv = { button.Hue, button.Sat, button.Val };
+        int next = 2;
+        for (int k = 0; k < hsv.Length && next < rest.Length; k++)
+        {
+            if (!TryFloat(rest[next], out float value)) break;
+            hsv[k] = value;
+            next++;
+        }
+
+        float brightness = Clamp01(hsv[2]);
+        button.Hue = Clamp01(hsv[0]);
+        button.Sat = Clamp01(hsv[1]);
+        button.Val = brightness <= 0f ? MinValue : brightness;
+
+        for (int i = next; i < rest.Length; i++)
         {
             string token = rest[i].Trim();
             if (token.Length == 1) ApplyButtonFlags(button, token.ToUpperInvariant());
@@ -137,19 +157,12 @@ public static class GateDataPatch
         int id = ParseId(rest, "BO", out bool connected);
         GateBox box = new GateBox { Level = level, X = x, Y = y, LinkId = id, Connected = connected };
 
-        float[] hsv = { box.Hue, box.Sat, box.Val };
         int next = 2;
-        for (int k = 0; k < hsv.Length && next < rest.Length; k++)
+        for (int k = 0; k < 3 && next < rest.Length; k++)
         {
-            if (!TryFloat(rest[next], out float value)) break;
-            hsv[k] = value;
+            if (!TryFloat(rest[next], out _)) break;
             next++;
         }
-
-        float brightness = Clamp01(hsv[2]);
-        box.Hue = Clamp01(hsv[0]);
-        box.Sat = Clamp01(hsv[1]);
-        box.Val = brightness <= 0f ? MinValue : brightness;
 
         for (int i = next; i < rest.Length; i++)
         {
@@ -326,6 +339,18 @@ public static class GateDataPatch
         return state.Resolve(all, inverse);
     }
 
+    public static Color TintFor(int id)
+    {
+        EnsureResolved();
+        return LinkTints.TryGetValue(id, out Color tint) ? tint : UnlinkedTint;
+    }
+
+    public static bool TryGetLinkTint(int id, out Color tint)
+    {
+        EnsureResolved();
+        return LinkTints.TryGetValue(id, out tint);
+    }
+
     public static bool Active => Boxes.Count > 0 || PendingLines.Count > 0;
 
     internal static void AnnounceChanges()
@@ -370,6 +395,13 @@ public static class GateDataPatch
 
         ResolveGroups(Buttons);
         ResolveGroups(Boxes);
+
+        LinkTints.Clear();
+        foreach (GateButton button in Buttons.Values)
+        {
+            if (button == null || !ReferenceEquals(button.Root, button)) continue;
+            if (!LinkTints.ContainsKey(button.LinkId)) LinkTints[button.LinkId] = button.Tint;
+        }
     }
 
     private static void ResolveGroups<T>(Dictionary<(Level, int, int), T> map) where T : GateTile<T>
@@ -594,6 +626,7 @@ public static class GateDataPatch
         Boxes.Clear();
         PendingLines.Clear();
         LinkStates.Clear();
+        LinkTints.Clear();
         HeldRoots.Clear();
         _dirty = false;
     }

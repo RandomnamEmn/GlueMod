@@ -125,6 +125,12 @@ public static class ConveyorDataPatch
         return !Links.TryGetValue((level, x, y), out ConveyorLink link) || GateDataPatch.LinkOn(link.Id.Value, link.Inverse, link.All);
     }
 
+    public static UnityEngine.Color? TintAt(Level level, int x, int y)
+    {
+        if (!Links.TryGetValue((level, x, y), out ConveyorLink link) || !link.Id.HasValue) return null;
+        return GateDataPatch.TryGetLinkTint(link.Id.Value, out UnityEngine.Color tint) ? tint : (UnityEngine.Color?)null;
+    }
+
     public static void Clear()
     {
         TileConveyors.Clear();

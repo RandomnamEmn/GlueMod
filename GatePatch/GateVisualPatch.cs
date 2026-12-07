@@ -33,11 +33,8 @@ internal static class GateTileIndex
         public GateButton Root;
     }
 
-    private static readonly Color DanglingButton = new Color(0.72f, 0.72f, 0.78f);
-
     private static readonly Dictionary<Level, List<ButtonEntry>> ButtonsByLevel = new();
     private static readonly Dictionary<Level, List<GateBox>> BoxesByLevel = new();
-    private static readonly Dictionary<int, Color> LinkColors = new();
     private static readonly HashSet<(GateButton root, int x, int y)> Occupied = new();
     private static int _frame = -1;
 
@@ -69,7 +66,6 @@ internal static class GateTileIndex
     {
         ButtonsByLevel.Clear();
         BoxesByLevel.Clear();
-        LinkColors.Clear();
         _frame = -1;
     }
 
@@ -83,15 +79,12 @@ internal static class GateTileIndex
 
         foreach (List<ButtonEntry> list in ButtonsByLevel.Values) list.Clear();
         foreach (List<GateBox> list in BoxesByLevel.Values) list.Clear();
-        LinkColors.Clear();
 
         foreach (GateBox box in GateDataPatch.Boxes.Values)
         {
             if (box == null || box.Level == null || box.Root == null) continue;
 
             box.Openness = box.Open ? 1f : 0f;
-
-            if (!LinkColors.ContainsKey(box.LinkId)) LinkColors[box.LinkId] = box.Tint;
 
             GateLists.Get(BoxesByLevel, box.Level).Add(box);
         }
@@ -113,7 +106,7 @@ internal static class GateTileIndex
             if (Occupied.Contains((button.Root, button.X + 1, button.Y - 1))) diagonals |= GateTex.DiagPosXNegY;
             if (Occupied.Contains((button.Root, button.X - 1, button.Y - 1))) diagonals |= GateTex.DiagNegXNegY;
 
-            Color color = LinkColors.TryGetValue(button.LinkId, out Color linked) ? linked : DanglingButton;
+            Color color = button.Root.Tint;
             GateLists.Get(ButtonsByLevel, button.Level).Add(
                 new ButtonEntry
                 {

@@ -138,7 +138,7 @@ public sealed class ConveyorTuiOverlay : ITuiOverlay
         string arrow = Arrows[(int)dir - 1].ToString();
         if (block == null)
         {
-            frames.Add(TuiFrame.Always(arrow, ArrowColor));
+            frames.Add(TuiFrame.Always(arrow, ConveyorDataPatch.TintAt(level, x, y) ?? ArrowColor));
             return;
         }
 
@@ -170,18 +170,9 @@ public sealed class GateTuiOverlay : ITuiOverlay
 
         if (GateDataPatch.Buttons.TryGetValue((level, x, y), out GateButton button) && button != null && button.Root != null)
         {
-            Color? c = LinkColor(button.Root.LinkId);
+            Color c = button.Root.Tint;
             frames.Add(block == null ? TuiFrame.Always("o", c) : new TuiFrame("o", c));
         }
-    }
-
-    private static Color? LinkColor(int linkId)
-    {
-        foreach (GateBox box in GateDataPatch.Boxes.Values)
-        {
-            if (box != null && box.Root != null && box.LinkId == linkId) return box.Root.Tint;
-        }
-        return null;
     }
 }
 

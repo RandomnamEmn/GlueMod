@@ -13,6 +13,7 @@ internal static class ConveyorTileIndex
         public int X, Y;
         public ConveyorDir Dir;
         public bool On;
+        public Color? Tint;
     }
 
     private static readonly Dictionary<Level, List<Entry>> ByLevel = new Dictionary<Level, List<Entry>>();
@@ -55,7 +56,7 @@ internal static class ConveyorTileIndex
                 list = Pool.Count > 0 ? Pool.Pop() : new List<Entry>();
                 ByLevel[level] = list;
             }
-            list.Add(new Entry { X = x, Y = y, Dir = pair.Value, On = ConveyorDataPatch.IsOn(level, x, y) });
+            list.Add(new Entry { X = x, Y = y, Dir = pair.Value, On = ConveyorDataPatch.IsOn(level, x, y), Tint = ConveyorDataPatch.TintAt(level, x, y) });
         }
     }
 }
@@ -165,7 +166,7 @@ internal static class ConveyorArrow
         return dir;
     }
 
-    public static void Draw(double cx, double cy, double w, double h, ConveyorDir dir, bool on, ClipBox clip)
+    public static void Draw(double cx, double cy, double w, double h, ConveyorDir dir, bool on, Color? tint, ClipBox clip)
     {
         if (dir == ConveyorDir.None) return;
         double side = Math.Min(w, h) * SizeFrac;
@@ -198,7 +199,8 @@ internal static class ConveyorArrow
             (float)((y1 - y0) / side));
 
         Color previous = GUI.color;
-        GUI.color = new Color(1f, 1f, 1f, on ? Alpha : OffAlpha);
+        Color baseColor = tint ?? Color.white;
+        GUI.color = new Color(baseColor.r, baseColor.g, baseColor.b, on ? Alpha : OffAlpha);
         GUI.DrawTextureWithTexCoords(screen, tex, uv);
         GUI.color = previous;
     }
@@ -268,7 +270,7 @@ public class ConveyorDrawBlockPatch
             int cy1 = y0 + (int)Math.Round((row + 1) * cellH);
 
             ConveyorDir dir = ConveyorArrow.MirrorFor(tile.Dir, g.FlipH, g.FlipV);
-            ConveyorArrow.Draw((cx0 + cx1) / 2.0, (cy0 + cy1) / 2.0, cx1 - cx0, cy1 - cy0, dir, tile.On, clip);
+            ConveyorArrow.Draw((cx0 + cx1) / 2.0, (cy0 + cy1) / 2.0, cx1 - cx0, cy1 - cy0, dir, tile.On, tile.Tint, clip);
         }
     }
 }
