@@ -12,6 +12,7 @@ internal static class ConveyorTileIndex
     {
         public int X, Y;
         public ConveyorDir Dir;
+        public bool On;
     }
 
     private static readonly Dictionary<Level, List<Entry>> ByLevel = new Dictionary<Level, List<Entry>>();
@@ -42,6 +43,8 @@ internal static class ConveyorTileIndex
         }
         ByLevel.Clear();
 
+        if (ConveyorDataPatch.Links.Count > 0) GateDataPatch.Refresh();
+
         foreach (KeyValuePair<(Level, int, int), ConveyorDir> pair in ConveyorDataPatch.TileConveyors)
         {
             (Level level, int x, int y) = pair.Key;
@@ -52,7 +55,7 @@ internal static class ConveyorTileIndex
                 list = Pool.Count > 0 ? Pool.Pop() : new List<Entry>();
                 ByLevel[level] = list;
             }
-            list.Add(new Entry { X = x, Y = y, Dir = pair.Value });
+            list.Add(new Entry { X = x, Y = y, Dir = pair.Value, On = ConveyorDataPatch.IsOn(level, x, y) });
         }
     }
 }
@@ -60,6 +63,7 @@ internal static class ConveyorTileIndex
 internal static class ConveyorArrow
 {
     private const float Alpha = 0.55f;
+    private const float OffAlpha = 0.18f;
     private const float SizeFrac = 0.62f;
     private const float Units = 64f;
 
@@ -161,7 +165,7 @@ internal static class ConveyorArrow
         return dir;
     }
 
-    public static void Draw(double cx, double cy, double w, double h, ConveyorDir dir, ClipBox clip)
+    public static void Draw(double cx, double cy, double w, double h, ConveyorDir dir, bool on, ClipBox clip)
     {
         if (dir == ConveyorDir.None) return;
         double side = Math.Min(w, h) * SizeFrac;
@@ -194,7 +198,7 @@ internal static class ConveyorArrow
             (float)((y1 - y0) / side));
 
         Color previous = GUI.color;
-        GUI.color = new Color(1f, 1f, 1f, Alpha);
+        GUI.color = new Color(1f, 1f, 1f, on ? Alpha : OffAlpha);
         GUI.DrawTextureWithTexCoords(screen, tex, uv);
         GUI.color = previous;
     }
@@ -264,7 +268,7 @@ public class ConveyorDrawBlockPatch
             int cy1 = y0 + (int)Math.Round((row + 1) * cellH);
 
             ConveyorDir dir = ConveyorArrow.MirrorFor(tile.Dir, g.FlipH, g.FlipV);
-            ConveyorArrow.Draw((cx0 + cx1) / 2.0, (cy0 + cy1) / 2.0, cx1 - cx0, cy1 - cy0, dir, clip);
+            ConveyorArrow.Draw((cx0 + cx1) / 2.0, (cy0 + cy1) / 2.0, cx1 - cx0, cy1 - cy0, dir, tile.On, clip);
         }
     }
 }

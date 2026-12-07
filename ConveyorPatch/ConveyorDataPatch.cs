@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 
 namespace GlueMod;
 
@@ -12,10 +13,19 @@ public enum ConveyorDir
     Right = 4,
 }
 
+public struct ConveyorLink
+{
+    public int? Id;
+    public bool Inverse, All;
+}
+
 public static class ConveyorDataPatch
 {
     public static Dictionary<(Level, int, int), ConveyorDir> TileConveyors =
         new Dictionary<(Level, int, int), ConveyorDir>();
+
+    public static Dictionary<(Level, int, int), ConveyorLink> Links =
+        new Dictionary<(Level, int, int), ConveyorLink>();
 
     public static void Register()
     {
@@ -40,6 +50,18 @@ public static class ConveyorDataPatch
         return ConveyorDir.None;
     }
 
+    public static ConveyorLink ParseLink(string tag)
+    {
+        string up = (tag ?? "").ToUpperInvariant();
+        Match m = Regex.Match(up, @"\d+");
+        return new ConveyorLink
+        {
+            Id = m.Success && int.TryParse(m.Value, out int id) ? id : (int?)null,
+            Inverse = up.IndexOf('I') >= 0,
+            All = up.IndexOf('A') >= 0
+        };
+    }
+
     public static string BuildTag(ConveyorDir dir)
     {
         switch (dir)
@@ -50,6 +72,13 @@ public static class ConveyorDataPatch
             case ConveyorDir.Right: return "!CR";
             default: return "!C";
         }
+    }
+
+    public static string BuildTag(ConveyorDir dir, ConveyorLink link)
+    {
+        string tag = BuildTag(dir);
+        if (!link.Id.HasValue) return tag;
+        return tag + link.Id.Value + (link.Inverse ? "I" : "") + (link.All ? "A" : "");
     }
 
     public static (int dx, int dy) Delta(ConveyorDir dir)
@@ -79,6 +108,10 @@ public static class ConveyorDataPatch
         ConveyorDir dir = ParseTag(tag);
         if (dir == ConveyorDir.None) return;
         TileConveyors[(level, x, y)] = dir;
+
+        ConveyorLink link = ParseLink(tag);
+        if (link.Id.HasValue) Links[(level, x, y)] = link;
+        else Links.Remove((level, x, y));
     }
 
     public static ConveyorDir Get(Level level, int x, int y)
@@ -87,9 +120,15 @@ public static class ConveyorDataPatch
         return TileConveyors.TryGetValue((level, x, y), out ConveyorDir dir) ? dir : ConveyorDir.None;
     }
 
+    public static bool IsOn(Level level, int x, int y)
+    {
+        return !Links.TryGetValue((level, x, y), out ConveyorLink link) || GateDataPatch.LinkOn(link.Id.Value, link.Inverse, link.All);
+    }
+
     public static void Clear()
     {
         TileConveyors.Clear();
+        Links.Clear();
     }
 }
 
@@ -116,6 +155,6 @@ public sealed class ConveyorTagHandler : ILevelTagHandler
         (int dx, int dy) = ConveyorDataPatch.Delta(dir);
         (dx, dy) = transform.Apply(dx, dy);
         ConveyorDir rotated = ConveyorDataPatch.FromDelta(dx, dy);
-        return rotated == ConveyorDir.None ? tag : ConveyorDataPatch.BuildTag(rotated);
+        return rotated == ConveyorDir.None ? tag : ConveyorDataPatch.BuildTag(rotated, ConveyorDataPatch.ParseLink(tag));
     }
 }

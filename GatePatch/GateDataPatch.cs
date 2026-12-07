@@ -84,13 +84,15 @@ public static class GateDataPatch
             AnyHardUnsatisfied |= !satisfied;
         }
 
-        public readonly bool Resolve(GateBox box)
+        public readonly bool Resolve(GateBox box) => Resolve(box.RequireAll, box.Inverse);
+
+        public readonly bool Resolve(bool all, bool inverse)
         {
-            bool condition = box.RequireAll
+            bool condition = all
                 ? (HardCount > 0 && !AnyHardUnsatisfied) || AnyPartialSatisfied
                 : AnySatisfied || AnyPartialSatisfied;
 
-            return box.Inverse ? !condition : condition;
+            return inverse ? !condition : condition;
         }
     }
 
@@ -312,6 +314,16 @@ public static class GateDataPatch
             if (button != null && ReferenceEquals(button.Root, button) && button.LinkId == box.LinkId) state.Add(button);
         }
         return state.Resolve(box);
+    }
+
+    public static bool LinkOn(int id, bool inverse, bool all)
+    {
+        LinkState state = default;
+        foreach (GateButton button in Buttons.Values)
+        {
+            if (button != null && ReferenceEquals(button.Root, button) && button.LinkId == id) state.Add(button);
+        }
+        return state.Resolve(all, inverse);
     }
 
     public static bool Active => Boxes.Count > 0 || PendingLines.Count > 0;

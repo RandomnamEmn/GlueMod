@@ -366,6 +366,8 @@ public static class ConveyorMovementPatch
     {
         var riders = new List<Rider>();
 
+        if (ConveyorDataPatch.Links.Count > 0) GateDataPatch.Refresh();
+
         foreach (KeyValuePair<(Level, int, int), ConveyorDir> pair in ConveyorDataPatch.TileConveyors)
         {
             (Level level, int x, int y) = pair.Key;
@@ -374,6 +376,7 @@ public static class ConveyorMovementPatch
 
             Block block = level.blocks[x, y];
             if (!CanRide(block) || ConveyedThisTurn.Contains(block)) continue;
+            if (!ConveyorDataPatch.IsOn(level, x, y)) continue;
 
             (int dx, int dy) = ConveyorDataPatch.Delta(pair.Value);
             riders.Add(new Rider
